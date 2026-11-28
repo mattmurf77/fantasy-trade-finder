@@ -10,6 +10,13 @@
 - **Sabotage, red then restored (5):** screen back to `NO_FORECAST_LINE` (3.2); `live_week_unsupported` unmapped (1.2, 4.2); em dash in a line (1.1, 2.1); server code renamed (4.1); `numberOfLines={1}` on the line (3.3).
 - **Not verified:** anything on a device (D-056); layout at 375 / 390 / 393 pt reasoned from styles only (14 pt body, no clamp). Checklist: scope §3.
 
+## 2026-11-28 — Landing visit test clock fix, branch `fix/landing-visit-test-clock`
+
+- **Before (`origin/main` `2e5efc60`):** `pytest backend/tests/test_landing_visit_event.py` 1 failed, 3 passed (`test_landing_visit_is_accepted_and_stored`, extra `ts_suspect: True`).
+- **After:** 4 passed.
+- **Other fixed-date `client_ts` tests (15 files):** none assert exact props with the flag present; they strip `ts_suspect` or check single keys. Not changed.
+- **Not verified:** the full backend suite locally; CI runs it.
+
 ## 2026-11-26 — Backend CI sharding (PR #739, merged as `cb248ccf`)
 
 - **Serial baseline (local, Python 3.12, `origin/main` `30ee823c`, `FTF_OWNER_PROOF_FAST_JSON=1`):** `pytest backend/tests` **15995 passed, 42 skipped** in 26 min 35 s (1,471 s user CPU). 4 files are 39% of the time, 40 of 652 are 81%.
