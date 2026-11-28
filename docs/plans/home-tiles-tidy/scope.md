@@ -33,7 +33,7 @@ The owner's words:
 | Id | String | Was |
 |---|---|---|
 | `NM-SELL` | Sell {short_name} ({position}) | `NM-SELL.pick` / `.top3` / `.playoff` sentences with ": projected pick {now} → {after}" etc. |
-| `NM-BUY` | Buy {short_name} ({position}) from {team} | "…: playoff chance {now} → {after}" |
+| `NM-BUY` | Buy {short_name} ({position}) | "… from {team}: playoff chance {now} → {after}" |
 | `NM-WHY.top3` | Top-3 pick chance | new |
 | `NM-WHY.change` | {now} → {after} | new |
 | `NM-INFO` | About next move | new (mirrors "About playoff chance") |

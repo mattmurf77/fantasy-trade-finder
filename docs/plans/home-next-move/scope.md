@@ -14,7 +14,7 @@ New server flag **`league.next_move`** (code default false, shipped true). With 
 | Card's direction (`team_direction.primary`) | Row | Tap |
 |---|---|---|
 | Draft pick | "Next move" / "Sell R. Sato (WR)" + info button / "Find trades ›"; the info button opens one row "Projected pick · 1.06 → 1.04" | Find a Trade with R. Sato on the give side, exactly as his row's "Find trades" on Improve Draft Pick |
-| Playoffs | "Next move" / "Buy D. Ortega (RB) from Sellers FC" + info button / "Find trades ›"; the info button opens one row "Playoff chance · 55% → 63%" | Find a Trade with D. Ortega on the receive side and his team as the partner, exactly as his row's "Find trades" on Improve Playoff Chances |
+| Playoffs | "Next move" / "Buy D. Ortega (RB)" + info button / "Find trades ›"; the info button opens one row "Playoff chance · 55% → 63%" | Find a Trade with D. Ortega on the receive side and his team as the partner, exactly as his row's "Find trades" on Improve Playoff Chances |
 | Neither, or no move to suggest | nothing (no placeholder, no error text) | — |
 
 **D-289 (2026-11-28, the owner from a phone-width screenshot: "The next move tile should just list the suggested move with an 'i' icon that tells the user why we're suggesting the move"):** the line is the move only. The figure that used to follow the colon is behind an info button beside the move, the playoff card's own toggle (same icon, size, hit area and accessibility props), which opens one label / value row (`StatRow`) inside the card. The button is nested in the row's `Pressable`, so tapping it never runs "Find trades". VoiceOver reads the row as one button whose label carries the move and the reason. Which measure the row names is the rule the line used before (below, §7).
@@ -136,13 +136,13 @@ When `state` is `none`, every field after `direction` is null. (D-279, 2026-11-2
 
 ## 7. Every new string
 
-All user-facing; source `mobile/src/utils/homeNextMoveCopy.ts`. `{…}` are fills: `{short_name}` and `{position}` from the block; `{team}` the seller's name as the targets list shows it; pick labels as sent; percentages through the lists' formatters (`playoffOddsText` whole percent, `formatPct`); `{why_label}` / `{why_value}` the info row's label and value. The table is D-289's (the D-278 `NM-SELL.pick` / `.top3` / `.playoff` sentences are gone).
+All user-facing; source `mobile/src/utils/homeNextMoveCopy.ts`. `{…}` are fills: `{short_name}` and `{position}` from the block; pick labels as sent; percentages through the lists' formatters (`playoffOddsText` whole percent, `formatPct`); `{why_label}` / `{why_value}` the info row's label and value. The table is D-289's (the D-278 `NM-SELL.pick` / `.top3` / `.playoff` sentences are gone).
 
 | Id | String |
 |---|---|
 | `NM-LABEL` | Next move |
 | `NM-SELL` | Sell {short_name} ({position}) |
-| `NM-BUY` | Buy {short_name} ({position}) from {team} |
+| `NM-BUY` | Buy {short_name} ({position}) |
 | `NM-WHY.top3` | Top-3 pick chance |
 | `NM-WHY.change` | {now} → {after} |
 | `NM-INFO` | About next move |

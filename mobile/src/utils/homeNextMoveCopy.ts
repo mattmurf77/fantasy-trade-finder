@@ -11,7 +11,7 @@
 export const NEXT_MOVE_COPY = {
   'NM-LABEL': 'Next move',
   'NM-SELL': 'Sell {short_name} ({position})',
-  'NM-BUY': 'Buy {short_name} ({position}) from {team}',
+  'NM-BUY': 'Buy {short_name} ({position})',
   'NM-WHY.top3': 'Top-3 pick chance',
   'NM-WHY.change': '{now} → {after}',
   'NM-INFO': 'About next move',

@@ -152,10 +152,10 @@ const ROSTERS = [
 // ═══ C. A buy ════════════════════════════════════════════════════════════
 {
   const v = u.nextMoveView(view(buy()), true, ROSTERS, MINE);
-  check(v && v.action === 'buy' && v.line === 'Buy D. Ortega (RB) from Sellers FC'
+  check(v && v.action === 'buy' && v.line === 'Buy D. Ortega (RB)'
     && same(v.why, { label: 'Playoff chance', value: '55% → 63%' }),
     'C1. buy: the line is the move (action, player, position, team); the reason is the playoff chance now → after', v && v.line);
-  check(v && v.accessibilityLabel === 'Next move. Buy D. Ortega (RB) from Sellers FC. Playoff chance, 55% → 63%. Find trades for D. Ortega.',
+  check(v && v.accessibilityLabel === 'Next move. Buy D. Ortega (RB). Playoff chance, 55% → 63%. Find trades for D. Ortega.',
     'C1b. the buy\'s spoken label: move, reason, tap', v && v.accessibilityLabel);
   check(v && v.opponentId === 'owner4', 'C2. the partner is the team\'s live owner');
   check(u.nextMoveView(view(buy()), true, null, MINE) === null, 'C3. the live rosters not loaded: nothing (no partner, no button on the list either)');

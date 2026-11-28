@@ -78,12 +78,12 @@ export function buyOpponent(move: NextMove, rosters: LiveRoster[] | null | undef
 const proofOf = (move: NextMove) => move.playoff_proof ?? null;
 const playoff = (p: number, move: NextMove) => playoffOddsText(p, proofOf(move), 1);
 
-/** The one line: the move only ("Sell R. Sato (WR)", "Buy D. Ortega (RB)
- *  from Sellers FC"). Why lives behind the info button (`moveWhy`). */
+/** The one line: the move only ("Sell R. Sato (WR)", "Buy D. Ortega
+ *  (RB)"; the selling team is not named). Why lives behind the info button (`moveWhy`). */
 export function moveLine(move: NextMove): string {
   const p = move.player!;
   const base = { short_name: p.short_name, position: p.position };
-  return move.action === 'buy' ? fill(C['NM-BUY'], { ...base, team: move.seller!.name }) : fill(C['NM-SELL'], base);
+  return move.action === 'buy' ? fill(C['NM-BUY'], base) : fill(C['NM-SELL'], base);
 }
 
 /** Why this move, as one label / value row. */
