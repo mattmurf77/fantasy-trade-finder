@@ -6,12 +6,14 @@
 // classifies or computes. This module only decides whether to honour the
 // block (flag, version, shape), makes the ONE check the server cannot make —
 // the live roster, as the lists make it (utils/maxPfMoves `listedRows`,
-// utils/playoffTargets `liveSeller`): the player still on that roster — words the line with
-// the lists' formatters, and runs the tap through the list row's own
+// utils/playoffTargets `liveSeller`): the player still on that roster — words
+// the line (the move only) and the info row (what it changes, D-289) with the
+// lists' formatters, and runs the tap through the list row's own
 // "Find trades" hand-off (same pins, same event, same destination).
 // No React, no I/O; tests/check-home-next-move.js transpiles and executes it.
 import type { MaxPfMoveRow, NextMove, PlayoffTargetRow, ProjectionView } from '../api/leagueProjections';
 import { NEXT_MOVE_COPY as C, NEXT_MOVE_NONE_COPY as N, type NextMoveNoneCopyId } from './homeNextMoveCopy';
+import { DIRECTION_COPY as D } from './directionPagesCopy';
 import { fill, formatPct, handOffToFinder as sellHandOff } from './maxPfMoves';
 import { handOffToFinder as buyHandOff, liveSeller, type LiveRoster } from './playoffTargets';
 import { playoffOddsText } from './playoffOdds';
@@ -30,6 +32,10 @@ export interface NextMoveView {
   label: string;
   line: string;
   actionLabel: string;
+  /** The info button's spoken label. */
+  infoLabel: string;
+  /** Why this move: one label / value row behind the info button. */
+  why: NextMoveWhy;
   accessibilityLabel: string;
   move: NextMove;
   /** Buy: the live owner of the player's team (the canvas partner). Sell: null. */
@@ -72,25 +78,34 @@ export function buyOpponent(move: NextMove, rosters: LiveRoster[] | null | undef
 const proofOf = (move: NextMove) => move.playoff_proof ?? null;
 const playoff = (p: number, move: NextMove) => playoffOddsText(p, proofOf(move), 1);
 
-/** The one line. A sell names the projected pick when it moves, else the
- *  top-3 pick chance when that moves, else the playoff chance. */
+/** The one line: the move only ("Sell R. Sato (WR)", "Buy D. Ortega (RB)
+ *  from Sellers FC"). Why lives behind the info button (`moveWhy`). */
 export function moveLine(move: NextMove): string {
   const p = move.player!;
   const base = { short_name: p.short_name, position: p.position };
+  return move.action === 'buy' ? fill(C['NM-BUY'], { ...base, team: move.seller!.name }) : fill(C['NM-SELL'], base);
+}
+
+/** Why this move, as one label / value row. */
+export interface NextMoveWhy { label: string; value: string }
+
+/** The measure the move changes, and how. A sell names the projected pick
+ *  when it moves, else the top-3 pick chance when that moves (at whole
+ *  percents), else the playoff chance; a buy names the playoff chance. */
+export function moveWhy(move: NextMove): NextMoveWhy {
+  const change = (now: string, after: string) => fill(C['NM-WHY.change'], { now, after });
   const chance = move.playoff_probability!;
-  if (move.action === 'buy') {
-    return fill(C['NM-BUY'], { ...base, team: move.seller!.name,
-      now: playoff(chance.now, move), after: playoff(chance.after, move) });
-  }
+  const odds = { label: D['SUM.playoff'], value: change(playoff(chance.now, move), playoff(chance.after, move)) };
+  if (move.action === 'buy') return odds;
   const pick = move.pick;
   if (pick && isStr(pick.now) && isStr(pick.after) && pick.now !== pick.after) {
-    return fill(C['NM-SELL.pick'], { ...base, now: pick.now, after: pick.after });
+    return { label: D['SUM.pick'], value: change(pick.now, pick.after) };
   }
   const top3 = move.top3_probability;
   if (top3 && isProb(top3.now) && isProb(top3.after) && formatPct(top3.now) !== formatPct(top3.after)) {
-    return fill(C['NM-SELL.top3'], { ...base, now: formatPct(top3.now), after: formatPct(top3.after) });
+    return { label: C['NM-WHY.top3'], value: change(formatPct(top3.now), formatPct(top3.after)) };
   }
-  return fill(C['NM-SELL.playoff'], { ...base, now: playoff(chance.now, move), after: playoff(chance.after, move) });
+  return odds;
 }
 
 /**
@@ -117,9 +132,10 @@ export function nextMoveView(
     if (!opponentId) return null;
   }
   const line = moveLine(move);
+  const why = moveWhy(move);
   return {
-    action: move.action!, label: C['NM-LABEL'], line, actionLabel: C['NM-ACTION'],
-    accessibilityLabel: fill(C['NM-A11Y'], { line, short_name: move.player!.short_name }),
+    action: move.action!, label: C['NM-LABEL'], line, actionLabel: C['NM-ACTION'], infoLabel: C['NM-INFO'], why,
+    accessibilityLabel: fill(C['NM-A11Y'], { line, why_label: why.label, why_value: why.value, short_name: move.player!.short_name }),
     move, opponentId,
   };
 }

@@ -4,6 +4,13 @@
 - **App:** clean detached checkout of `28c0efb8`, `npm ci`, `npx tsc --noEmit` clean, `test:easignore` ok, all **212** `tests/check-*.js` exit 0, `scripts/testid-lint.sh` OK. EAS build `f2836374-a522-42f9-9073-fedd17421a2c` FINISHED (confirmed with `build:list`, commit `28c0efb8`), 1.22.0 (202); submission `b9ea1b33-daf7-48e7-8a7a-b277524242aa` uploaded to App Store Connect.
 - **Not verified:** Apple's processing and tester availability; anything on a device (D-056). No checklist has been run on 202: `docs/plans/standings-display-rows/testflight-checklist.md` (30 steps) for D-285, and the other merged changes' own checklists. Whether main was ready for a build from the other changes' side (the league pass entry in NEXT asks for Shop offers converted to `useProForLeague` first) was not checked by this session; the operator asked for the build.
 
+## 2026-11-28 — Home tiles tidy (D-289), branch `fix/home-tiles-tidy`
+
+- **Mobile:** `npx tsc --noEmit` clean; `mobile/tests/check-*.js` **213/213** exit 0; `scripts/testid-lint.sh` OK. `check-home-next-move` **92** (76 at base `a8c32618`); `check-direction-card` **94**; `check-home-playoff-banner` § J rewritten (no likely note for any run; the util reads no pick odds).
+- **Sabotage, red then restored:** `figureLine` without `alignContent: 'center'` fails `check-direction-card` M3 in all four states.
+- **Render:** the real `HomePlayoffBanner` + `HomeNextMove` bundled by Metro for web (react-native-web) with only session / flags / network / half sheet stubbed, headless Chrome at 375, 390 and 393 CSS px, info closed and open, five states (`data/review/home-tiles-tidy-2026-11-28/`, gitignored). The before render (no `alignContent`) shows the pick 10pt high; after, level. DOM check: info tap → `aria-expanded` true, 0 Find trades; tap on the move → 1.
+- **Not verified:** anything on a device or the iOS touch system (D-056; the nested-Pressable tap was checked with web click events only); Dynamic Type sizes not rendered. Checklist: scope §6.
+
 ## 2026-11-28 — Win Now specific unavailable reasons (D-288), branch `fix/win-now-specific-reasons`
 
 - **Mobile:** `npx tsc --noEmit` clean; `mobile/tests/check-*.js` **213/213** exit 0 (new `check-win-now-unavailable-reasons`, 87 checks: executes `winNowUnavailableLine` over the nine mapped codes and unknown / prefixed / inherited / missing ones, copy rules, the screen wiring, every mapped code still raised in `win_now_service.py`); `testid-lint` OK. Re-specced `check-deck-flow-polish` 3a; `check-win-now-recovery` stub gains the helper (39 passed).

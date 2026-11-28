@@ -12,6 +12,12 @@
 ---
 
 
+## 2026-11-28 — Home tiles tidy (D-289), branch `fix/home-tiles-tidy`
+
+- **What:** the playoff card's percentage and projected pick now sit on one centred line (the real cause: a wrapping 40pt value line packed the lone pick at its top; fix `alignContent: 'center'`), and the "likely 1.01–1.02" note and its info sentence are gone from Home. Next move shows only "Sell D. Kincaid (TE)" / "Buy … from …" with an info button that opens one row, "Projected pick · 1.02 → 1.01" (or top-3 / playoff chance). The info tap never runs Find trades.
+- **Guards:** `check-home-next-move` (92), `check-home-playoff-banner` § J, `check-direction-card` M3. Renders at 375 / 390 / 393: `data/review/home-tiles-tidy-2026-11-28/` (react-native-web). Scope: `docs/plans/home-tiles-tidy/scope.md`.
+- **Open:** not seen on a device; ships with the next build.
+
 ## 2026-11-28 — Win Now says why projections are unavailable (D-288), branch `fix/win-now-specific-reasons`
 
 - **What:** the `win-now.unavailable` line maps the server's `reason` to one short line: "The regular season is over. Win Now returns next season." (`postseason_in_progress_unsupported`), "Win Now is paused for this week’s games. Check back once results are final." (`live_week_unsupported`), plus seven format / state codes. Unknown or missing codes keep "Projections aren’t available for this league yet." Mobile only; no server, flag or paywall change.

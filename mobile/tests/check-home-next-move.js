@@ -6,8 +6,9 @@
 // utils/playoffTargets, utils/playoffOdds and the copy tables it runs), and
 // RENDERS the real components/home/HomeNextMove against host stubs:
 //   A. which block the row honours (flag, version, state, shape);
-//   B. a sell: the line, and the live-roster check (the player still on it);
-//   C. a buy: the line, the seller's live roster and owner;
+//   B. a sell: the line (the move only, D-289), the info row's reason, and
+//      the live-roster check (the player still on it);
+//   C. a buy: the line, the reason, the seller's live roster and owner;
 //   D. nothing: every `none` block, flag off, no rosters ⇒ no row at all;
 //   E. the tap is the list row's own "Find trades": same pins, same event,
 //      same destination and params as the Improve page row's hand-off;
@@ -15,6 +16,8 @@
 //      under the playoff card; the tile value;
 //   G. the copy table equals the scope's §7 table, both directions;
 //   H. the component: renders the line, nothing when the util says nothing;
+//      the info button (the playoff card's toggle) and its one label / value
+//      row (D-289);
 //   I. the flag: shipped true, client default true, mirrored in fixtures.
 // D-279 (flag `league.next_move_empty`, docs/plans/next-move-empty/scope.md):
 //   J. every `none` reason → its line or hidden; the failed live-roster
@@ -52,12 +55,13 @@ const playoffOdds = load('src/utils/playoffOdds.ts', noImports('playoffOdds'));
 const maxPfCopy = load('src/utils/maxPfMovesCopy.ts', noImports('maxPfMovesCopy'));
 const targetsCopy = load('src/utils/playoffTargetsCopy.ts', noImports('playoffTargetsCopy'));
 const copy = load('src/utils/homeNextMoveCopy.ts', noImports('homeNextMoveCopy'));
+const pagesCopy = load('src/utils/directionPagesCopy.ts', noImports('directionPagesCopy'));
 const maxPf = load('src/utils/maxPfMoves.ts', (r) => ({ './maxPfMovesCopy': maxPfCopy, './playoffOdds': playoffOdds }[r]
   ?? (() => { throw new Error(`maxPfMoves asked for ${r}`); })()));
 const targets = load('src/utils/playoffTargets.ts', (r) => ({ './playoffTargetsCopy': targetsCopy, './maxPfMoves': maxPf,
   './playoffOdds': playoffOdds }[r] ?? (() => { throw new Error(`playoffTargets asked for ${r}`); })()));
 const u = load('src/utils/homeNextMove.ts', (r) => ({ './homeNextMoveCopy': copy, './maxPfMoves': maxPf,
-  './playoffTargets': targets, './playoffOdds': playoffOdds }[r] ?? (() => { throw new Error(`homeNextMove must not require ${r}`); })()));
+  './playoffTargets': targets, './playoffOdds': playoffOdds, './directionPagesCopy': pagesCopy }[r] ?? (() => { throw new Error(`homeNextMove must not require ${r}`); })()));
 const nc = load('src/navigation/navContinuity.ts', noImports('navContinuity'));
 
 let passes = 0;
@@ -117,12 +121,14 @@ const ROSTERS = [
 // ═══ B. A sell ═══════════════════════════════════════════════════════════
 {
   const v = u.nextMoveView(view(sell()), true, ROSTERS, MINE);
-  check(v && v.action === 'sell' && v.line === 'Sell R. Sato (WR): projected pick 1.06 → 1.04',
-    'B1. sell: action, player, position and the projected pick now → after', v && v.line);
-  check(v && v.label === 'Next move' && v.actionLabel === 'Find trades' && v.opponentId === null,
-    'B2. the label, the action label, no partner');
-  check(v && v.accessibilityLabel === 'Next move. Sell R. Sato (WR): projected pick 1.06 → 1.04. Find trades for R. Sato.',
-    'B3. one spoken label naming the tap', v && v.accessibilityLabel);
+  check(v && v.action === 'sell' && v.line === 'Sell R. Sato (WR)',
+    'B1. sell: the line is the move only (action, player, position; D-289)', v && v.line);
+  check(v && same(v.why, { label: 'Projected pick', value: '1.06 → 1.04' }) && v.why.label === pagesCopy.DIRECTION_COPY['SUM.pick'],
+    'B1b. the reason row: the playoff card\'s "Projected pick" label, now → after', v && JSON.stringify(v.why));
+  check(v && v.label === 'Next move' && v.actionLabel === 'Find trades' && v.infoLabel === 'About next move' && v.opponentId === null,
+    'B2. the label, the action label, the info button\'s label, no partner');
+  check(v && v.accessibilityLabel === 'Next move. Sell R. Sato (WR). Projected pick, 1.06 → 1.04. Find trades for R. Sato.',
+    'B3. one spoken label: the move, the reason, and the tap', v && v.accessibilityLabel);
   check(u.nextMoveView(view(sell()), true, ROSTERS, null) === null, 'B4. the live roster not loaded: nothing (the check always runs)');
   check(u.nextMoveView(view(sell()), true, ROSTERS, [...MINE, '104']) !== null
     && u.nextMoveView(view(sell()), true, ROSTERS, ['101', '109']) !== null,
@@ -131,19 +137,26 @@ const ROSTERS = [
     && u.nextMoveView(view(sell()), true, ROSTERS, ['102', '103', '109']) === null,
     'B6. the named player traded away (or swapped): nothing, never the next row');
   const top3 = u.nextMoveView(view(sell({ pick: { now: '1.06', after: '1.06' } })), true, ROSTERS, MINE);
-  check(top3 && top3.line === 'Sell R. Sato (WR): top-3 pick chance 20% → 31%', 'B7. pick unchanged: the top-3 pick chance', top3 && top3.line);
+  check(top3 && top3.line === 'Sell R. Sato (WR)' && same(top3.why, { label: 'Top-3 pick chance', value: '20% → 31%' }),
+    'B7. pick unchanged: the reason is the top-3 pick chance', top3 && JSON.stringify(top3.why));
   const odds = u.nextMoveView(view(sell({ pick: { now: null, after: null }, top3_probability: { now: 0.2, after: 0.2 } })), true, ROSTERS, MINE);
-  check(odds && odds.line === 'Sell R. Sato (WR): playoff chance 30% → 22%', 'B8. neither moves visibly: the playoff chance', odds && odds.line);
+  check(odds && odds.line === 'Sell R. Sato (WR)' && same(odds.why, { label: 'Playoff chance', value: '30% → 22%' })
+    && odds.why.label === pagesCopy.DIRECTION_COPY['SUM.playoff'],
+    'B8. neither moves visibly: the reason is the playoff chance (the card\'s label)', odds && JSON.stringify(odds.why));
   const proof = u.nextMoveView(view(sell({ pick: null, top3_probability: null, playoff_probability: { now: 0.002, after: 0.001 },
     playoff_proof: { playoff_clinched: false, playoff_eliminated: false } })), true, ROSTERS, MINE);
-  check(proof && proof.line.endsWith('playoff chance <1% → <1%'), 'B9. D-262: 0% only with a proof (playoffOddsText)', proof && proof.line);
+  check(proof && proof.why.value === '<1% → <1%', 'B9. D-262: 0% only with a proof (playoffOddsText)', proof && proof.why.value);
+  check([v, top3, odds, proof].every((x) => !/[:→]|projected|chance/.test(x.line)), 'B10. no figure and no measure on the line itself');
 }
 
 // ═══ C. A buy ════════════════════════════════════════════════════════════
 {
   const v = u.nextMoveView(view(buy()), true, ROSTERS, MINE);
-  check(v && v.action === 'buy' && v.line === 'Buy D. Ortega (RB) from Sellers FC: playoff chance 55% → 63%',
-    'C1. buy: action, player, position, team and the playoff chance now → after', v && v.line);
+  check(v && v.action === 'buy' && v.line === 'Buy D. Ortega (RB) from Sellers FC'
+    && same(v.why, { label: 'Playoff chance', value: '55% → 63%' }),
+    'C1. buy: the line is the move (action, player, position, team); the reason is the playoff chance now → after', v && v.line);
+  check(v && v.accessibilityLabel === 'Next move. Buy D. Ortega (RB) from Sellers FC. Playoff chance, 55% → 63%. Find trades for D. Ortega.',
+    'C1b. the buy\'s spoken label: move, reason, tap', v && v.accessibilityLabel);
   check(v && v.opponentId === 'owner4', 'C2. the partner is the team\'s live owner');
   check(u.nextMoveView(view(buy()), true, null, MINE) === null, 'C3. the live rosters not loaded: nothing (no partner, no button on the list either)');
   check(u.nextMoveView(view(buy()), true, [ROSTERS[0], { roster_id: 4, owner_id: 'owner4', players: ['205'] }], MINE) === null,
@@ -238,7 +251,7 @@ function deps(log) {
   const table = copy.NEXT_MOVE_COPY;
   const missing = Object.keys(table).filter((k) => rows[k] !== table[k]);
   const extra = Object.keys(rows).filter((k) => !(k in table));
-  check(Object.keys(table).length === 7 && missing.length === 0 && extra.length === 0,
+  check(Object.keys(table).length === 8 && missing.length === 0 && extra.length === 0,
     'G1. every string in the copy table is in the scope\'s §7 table verbatim, and nothing else is',
     `differs: ${missing.join(', ') || '—'}; only in scope: ${extra.join(', ') || '—'}`);
 }
@@ -249,13 +262,21 @@ function deps(log) {
     leagues: [{ league_id: 'league-a', platform: 'sleeper' }], hasToken: true, switching: false }, queries: [] };
   const React = { Fragment: 'Fragment', createElement: (type, props, ...children) => ({ type, props: props || {}, children }) };
   const token = new Proxy({}, { get: (_, key) => new Proxy({}, { get: (__, inner) => `${String(key)}.${String(inner)}` }) });
+  // useState: one slot per call order, kept across renders until reset.
+  const hooks = { store: [], at: 0 };
   const modules = {
-    react: { __esModule: true, default: React },
+    react: { __esModule: true, default: React,
+      useState: (initial) => {
+        const at = hooks.at++;
+        if (!(at in hooks.store)) hooks.store[at] = initial;
+        return [hooks.store[at], (value) => { hooks.store[at] = typeof value === 'function' ? value(hooks.store[at]) : value; }];
+      } },
     'react-native': { Pressable: 'Pressable', StyleSheet: { create: (v) => v }, View: 'View' },
     '@tanstack/react-query': { useQuery: (o) => { state.queries.push(o); return { data: state.data }; } },
-    '../chalkline': { Text: 'Text' },
+    '../chalkline': { Icon: 'Icon', Text: 'Text' },
     '../../theme/chalkline': token,
     '../../api/leagueProjections': { getLeagueProjectionBatch: () => { throw new Error('render must not fetch'); } },
+    '../StatRow': { StatRow: 'StatRow' },
     '../../state/useSession': { NO_LEAGUE_ID: 'no_league', useSession: (select) => select(state.active) },
     '../../state/useFeatureFlags': { useFlag: (name) => { assert(name in state.flags, `unexpected flag ${name}`); return state.flags[name]; } },
     '../../utils/homeNextMove': u,
@@ -268,17 +289,82 @@ function deps(log) {
   const nodes = (n) => (Array.isArray(n) ? n.flatMap(nodes) : n && typeof n === 'object' ? [n, ...nodes(n.children)] : []);
   const words = (n) => (Array.isArray(n) ? n.flatMap(words) : typeof n === 'string' ? [n] : n && typeof n === 'object' ? words(n.children) : []);
   const pressed = [];
-  const render = (data, flags) => {
+  const render = (data, flags, keep = false) => {
+    if (!keep) hooks.store = [];
+    hooks.at = 0;
     state.data = data; state.flags = Object.assign({ 'league.projections': true, 'league.next_move': true, 'league.next_move_empty': false }, flags); state.queries = [];
     return component.default({ rosters: ROSTERS, liveIds: MINE, onPress: (v) => pressed.push(v) });
   };
   const tree = render(view(sell()));
   check(tree && tree.props.testID === 'home.next-move' && tree.props.accessibilityRole === 'button'
-    && words(tree).includes('Next move') && words(tree).includes('Sell R. Sato (WR): projected pick 1.06 → 1.04'),
-    'H1. renders the label and the one line as one button');
+    && words(tree).includes('Next move') && words(tree).includes('Sell R. Sato (WR)')
+    && tree.props.accessibilityLabel === 'Next move. Sell R. Sato (WR). Projected pick, 1.06 → 1.04. Find trades for R. Sato.',
+    'H1. renders the label and the move as one button whose spoken label carries the move and the reason');
   check(nodes(tree).some((n) => n.type === 'RowAction' && n.props.label === 'Find trades'), 'H2. the action reads "Find trades ›"');
   tree.props.onPress();
   check(pressed.length === 1 && pressed[0].action === 'sell' && pressed[0].move.player.player_id === '101', 'H3. a tap hands the view to the host');
+  // ── D-289: the info button and its one label / value row ──
+  {
+    const byId = (n, id) => nodes(n).find((x) => x.props && x.props.testID === id);
+    const kidsOf = (n) => [].concat(n.children).flat(Infinity).filter((x) => x && typeof x === 'object');
+    const banner = read('src/components/home/HomePlayoffBanner.tsx');
+    const comp = read('src/components/home/HomeNextMove.tsx');
+    let t = render(view(sell()));
+    const info = byId(t, 'home.next-move.explain');
+    const lineRow = byId(t, 'home.next-move.line.row');
+    check(info && info.type === 'Pressable' && lineRow && same(kidsOf(lineRow).map((x) => x.props.testID), ['home.next-move.line', 'home.next-move.explain']),
+      'H9. the info button sits beside the move, after it, on the move\'s own line');
+    const icon = kidsOf(info)[0];
+    const bannerInfo = (banner.match(/const INFO_SLOP = (\{[^}]*\});/) || [])[1];
+    const bannerStyle = (banner.match(/\n  info: (\{[^}]*\}),/) || [])[1];
+    check(icon && icon.type === 'Icon' && icon.props.name === 'info' && icon.props.size === 16 && icon.props.color === 'chalk.base'
+      && /<Icon name="info" size=\{16\} color=\{chalk\.base\} \/>/.test(banner)
+      && bannerInfo && same(info.props.hitSlop, Function(`return ${bannerInfo}`)())
+      && info.props.style.width === 32 && info.props.style.height === 40 && /width: 32, height: 40/.test(bannerStyle || '')
+      && info.props.style.width + info.props.hitSlop.left + info.props.hitSlop.right >= 44
+      && info.props.style.height + info.props.hitSlop.top + info.props.hitSlop.bottom >= 44,
+      'H10. the playoff card\'s toggle: info icon 16 chalk, 32 × 40, the same hit slop (a 44pt target)');
+    check(info.props.accessibilityRole === 'button' && info.props['aria-expanded'] === false && info.props.accessibilityLabel === 'About next move'
+      && /accessibilityRole="button" aria-expanded=\{open\}/.test(banner),
+      'H11. the playoff card\'s accessibility pattern: a button, aria-expanded, "About next move"');
+    check(!byId(t, 'home.next-move.explanation') && !nodes(t).some((n) => n.type === 'StatRow'), 'H12. closed: no reason row');
+    const before = pressed.length;
+    info.props.onPress();
+    check(pressed.length === before, 'H13. the info button\'s own handler never runs "Find trades"');
+    // Nested inside the row's Pressable: RN gives a touch to the innermost
+    // Pressable, so a tap on it is the button's alone.
+    check(nodes(t).filter((n) => n.type === 'Pressable').length === 2 && nodes(t.children).some((n) => n === info),
+      'H14. the info button is a Pressable nested inside the row (the innermost responder takes the touch)');
+    t = render(view(sell()), undefined, true);
+    const panel = byId(t, 'home.next-move.explanation');
+    const why = byId(t, 'home.next-move.why');
+    check(byId(t, 'home.next-move.explain').props['aria-expanded'] === true && panel && why && why.type === 'StatRow'
+      && why.props.label === 'Projected pick' && why.props.value === '1.06 → 1.04' && why.props.mono !== false,
+      'H15. open: one StatRow inside the card, label "Projected pick", value "1.06 → 1.04" in the mono number style');
+    check(kidsOf(t)[1] === panel && same(kidsOf(panel).map((n) => n.type), ['StatRow']),
+      'H16. the reason row spans the card under the move row; nothing else in it (no sentence)');
+    byId(t, 'home.next-move.explain').props.onPress(); t = render(view(sell()), undefined, true);
+    check(!byId(t, 'home.next-move.explanation') && pressed.length === before, 'H17. a second tap closes it; still no "Find trades"');
+    const b = render(view(buy()), undefined, false); byId(b, 'home.next-move.explain').props.onPress();
+    const bOpen = render(view(buy()), undefined, true);
+    check(byId(bOpen, 'home.next-move.why').props.label === 'Playoff chance' && byId(bOpen, 'home.next-move.why').props.value === '55% → 63%',
+      'H18. a buy\'s reason: Playoff chance 55% → 63%');
+    // Long names wrap beside the button and never push "Find trades ›" off.
+    const line = byId(t, 'home.next-move.line');
+    check(!('numberOfLines' in line.props) && [].concat(line.props.style).some((x) => x && x.flexShrink === 1)
+      && info.props.style.flexShrink === 0 && /actionColumn: \{ flexShrink: 0/.test(comp),
+      'H19. the move wraps (flexShrink 1, no clamp); the info button and "Find trades ›" never shrink');
+    // "Find trades ›" lines up with the move line, as the card's "View ›".
+    const row = kidsOf(t)[0];
+    const col = byId(t, 'home.next-move.action.column');
+    const spacer = byId(t, 'home.next-move.action.spacer');
+    const label = kidsOf(kidsOf(row)[0])[0];
+    check([].concat(row.props.style).some((x) => x && x.alignItems === 'flex-start') && kidsOf(row)[1] === col
+      && spacer.props.style === label.props.style && spacer.props.scale === label.props.scale && spacer.props['aria-hidden'] === true
+      && kidsOf(col)[1].props.style.minHeight === lineRow.props.style.minHeight && lineRow.props.style.minHeight === 40
+      && kidsOf(kidsOf(col)[1])[0].type === 'RowAction',
+      'H20. top-aligned: "Find trades ›" sits after a label-height spacer in a 40pt line, the move line\'s height');
+  }
   const q = state.queries[0];
   check(q && same(q.queryKey, ['league-projection-batch', 'viewer', 'league-a']) && q.staleTime === 60_000 && q.enabled === true,
     'H4. the card\'s own cached read: same key and staleTime, no new request');
@@ -385,8 +471,11 @@ function deps(log) {
     && !tNodes.some((n) => n.props.testID === 'home.next-move.line'),
     'K3. the label "Next move" and the one line (testID home.next-move.none)');
   const ready = render(view(sell()));
-  check(t.props.style === ready.props.style({ pressed: false })[0] && same(nodes(t)[1].props.style, nodes(ready)[1].props.style),
-    'K4. the same card and text styles as the move row');
+  check(t.props.style === ready.props.style({ pressed: false })[0] && same(nodes(t)[1].props.style, nodes(ready)[1].props.style[0])
+    && same(nodes(t)[2].props.style, nodes(ready)[2].props.style) && t.props.style.overflow === 'hidden',
+    'K4. the same card, row and text styles as the move row');
+  check(!nodes(t).some((n) => n.props.testID === 'home.next-move.explain' || n.type === 'Icon'),
+    'K4b. the no-move row has no info button (D-289)');
   check(renderE(view(sell()), {}, ROSTERS, ['102', '103']) && nodes(renderE(view(sell()), {}, ROSTERS, ['102', '103']))
     .some((n) => n.props.testID === 'home.next-move.none' && words(n).join('') === NONE_LINE),
     'K5. a sell whose player left the live roster renders "No move to suggest right now"');
@@ -425,7 +514,10 @@ function deps(log) {
       // With a move, the new flag changes nothing; without one, off ⇒ nothing.
       if (u.nextMoveView(b === undefined ? undefined : view(b), true, r, l)) { if (ser(off) !== ser(on)) diffs += 1; }
       else if (off !== null) diffs += 1;
-      if (base199) {
+      // D-289 changed the move row on purpose (the move-only line and the
+      // info button), so build 199 is only the reference where there is no
+      // move row: there, both must render nothing.
+      if (base199 && !u.nextMoveView(b === undefined ? undefined : view(b), true, r, l)) {
         state.data = b === undefined ? undefined : view(b); state.queries = [];
         state.flags = { 'league.projections': true, 'league.next_move': true };
         const old = base199({ rosters: r, liveIds: l, onPress: (v) => pressed.push(v) });
@@ -434,7 +526,7 @@ function deps(log) {
       }
     }
   }
-  check(diffs === 0, `K10. new flag off: every render equals build 199's (${compared ? `${compared} renders compared with 469c84ab` : 'git history absent: compared with the move row only'})`,
+  check(diffs === 0, `K10. new flag off: every no-move render equals build 199's, and the move row ignores the flag (${compared ? `${compared} renders compared with 469c84ab` : 'git history absent: compared with the move row only'})`,
     `${diffs} differ`);
   if (!base199) console.log('NOTE  K10 could not load the build-199 component from git; ran the in-tree comparison only');
 }
