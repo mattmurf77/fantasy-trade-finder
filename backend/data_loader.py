@@ -405,9 +405,10 @@ def _crosswalk_id_maps() -> tuple[dict, dict]:
 
 def _ktc_consensus() -> dict[str, dict]:
     """Fetch+parse+match KTC once per TTL. Returns
-        { normalised_sleeper_name: {"pos": str, "values": {fmt: float}} }
-    keyed the same way as the DP maps (DP_TO_SLEEPER_NAME applied), or {}
-    when KTC is unavailable. Never raises."""
+        { normalised_name: {"pos": str, "values": {fmt: float}} }
+    keyed like the DP maps (DP's normalised name via the crosswalk id, else
+    KTC's own); _match_ktc_rows joins them suffix-agnostically. {} when KTC
+    is unavailable. Never raises."""
     global _ktc_cache, _ktc_fetched_at
     with _ktc_lock:
         now = time.time()
@@ -425,16 +426,15 @@ def _ktc_consensus() -> dict[str, dict]:
         out: dict[str, dict] = {}
         for p in players:
             pos = p.get("position")
-            key = None
+            normed = None
             # id-based first (#127: ids beat names)…
             xw = (by_ktc_id.get(str(p.get("playerID") or ""))
                   or by_mfl_id.get(str(p.get("mflid") or "")))
             if xw and xw[1] == pos:
                 normed = normalise_name(xw[0])
-                key = DP_TO_SLEEPER_NAME.get(normed, normed)
-            if key is None:
+            if normed is None:
                 normed = normalise_name(p.get("playerName") or "")
-                key = DP_TO_SLEEPER_NAME.get(normed, normed)
+            key = normed
             if not key or key in DP_EXCLUDED:
                 continue
             values = {}
@@ -524,6 +524,40 @@ def _record_blend_health(fmt: str, n_ktc: int, matched: list, value_map: dict,
     return state
 
 
+def _match_ktc_rows(fmt: str, ktc: dict, value_map: dict, pos_map: dict) -> list:
+    """[(dp_key, ktc value)] for the DP pool players a KTC row blends into.
+
+    #127: a KTC row only blends into a DP row at the SAME position, never
+    cross-position on a name hit. An exact normalised-name hit joins as
+    before; otherwise the suffix-agnostic dp_join_key (the pool's join, see
+    match_dp_names), only when it is unique on both sides and the suffixes
+    do not contradict."""
+    def _tail(name):
+        return _suffix_split(name)[1]
+
+    ktc_groups: dict[tuple, list[str]] = {}
+    for kk, row in ktc.items():
+        ktc_groups.setdefault((dp_join_key(kk), row["pos"]), []).append(kk)
+    dp_groups: dict[tuple, int] = {}
+    for k in value_map:
+        g = (dp_join_key(k), pos_map.get(k))
+        dp_groups[g] = dp_groups.get(g, 0) + 1
+    matched = []
+    for k in value_map:
+        pos = pos_map.get(k)
+        row = ktc.get(k)
+        if row is None or row["pos"] != pos:
+            g = (dp_join_key(k), pos)
+            cands = [kk for kk in ktc_groups.get(g, ())
+                     if kk != k and _suffixes_compatible(_tail(kk), _tail(k))]
+            if len(cands) != 1 or dp_groups[g] > 1:
+                continue
+            row = ktc[cands[0]]
+        if fmt in row["values"]:
+            matched.append((k, row["values"][fmt]))
+    return matched
+
+
 def _apply_consensus_blend(
     fmt: str,
     elo_map: dict[str, float],
@@ -540,14 +574,7 @@ def _apply_consensus_blend(
     blended = dict(value_map)
     if weight > 0.0:
         ktc = _ktc_consensus()
-        # #127: a KTC row may only blend into a pool player at the SAME
-        # position — never cross-position, even on a name hit.
-        matched = [
-            (k, ktc[k]["values"][fmt])
-            for k in value_map
-            if k in ktc and ktc[k]["pos"] == pos_map.get(k)
-            and fmt in ktc[k]["values"]
-        ]
+        matched = _match_ktc_rows(fmt, ktc, value_map, pos_map)
         if _record_blend_health(fmt, len(ktc), matched, value_map, pos_map) in _KTC_BLENDS:
             # Rank-normalize KTC onto the DP value curve, then weighted-avg.
             curve = sorted(value_map.values(), reverse=True)
@@ -585,77 +612,36 @@ def _apply_consensus_blend(
     return elo_map, blended
 
 # ---------------------------------------------------------------------------
-# Name-mismatch reference table: DynastyProcess → Sleeper
+# DP ↔ Sleeper name join
 # ---------------------------------------------------------------------------
-# DP includes suffixes (Jr., Sr., II, III) that Sleeper strips.  This table
-# maps the normalised DP name to the normalised Sleeper name so we can join
-# them correctly without a lossy last-name fallback.
-#
-# Generated 2026-04-12 from a full cross-reference of the DP values CSV
-# against the Sleeper player cache.  Validated by the user.
+# DP and Sleeper disagree on generational suffixes, and the disagreement moves:
+# the 2026-04 hand-written map assumed Sleeper's `full_name` never carried
+# "Jr."/"III", then Sleeper started emitting them ("James Cook III", "Kyle
+# Pitts Sr.") and the map's rewrites made 46 valued players miss the exact
+# match. So the join ignores a TRAILING suffix on BOTH sides (dp_join_key),
+# prefers an exact normalised-name hit when there is one, and stays
+# position-strict (#127). The DP maps are keyed by DP's own normalised name;
+# match_dp_names is the one resolver every DP↔Sleeper join uses.
 
+_GENERATIONAL_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv", "v"})
+
+# Genuine aliases only — a different first name, not a suffix. Keys and
+# values are in join-key form (normalised, trailing suffix stripped) and are
+# applied to both sides of the join.
 DP_TO_SLEEPER_NAME: dict[str, str] = {
-    "aaron jones sr": "aaron jones",
-    "anthony richardson sr": "anthony richardson",
-    "brian robinson jr": "brian robinson",
-    "brian thomas jr": "brian thomas",
-    "calvin austin iii": "calvin austin",
-    "cedrick wilson jr": "cedrick wilson",
-    "chris brazzell ii": "chris brazzell",
-    "chris godwin jr": "chris godwin",
-    "chris rodriguez jr": "chris rodriguez",
-    "darrell henderson jr": "darrell henderson",
-    "deebo samuel sr": "deebo samuel",
-    "donte thornton jr": "donte thornton",
-    "efton chism iii": "efton chism",
-    "erick all jr": "erick all",
-    "gardner minshew ii": "gardner minshew",
-    "harold fannin jr": "harold fannin",
-    "henry ruggs iii": "henry ruggs",
-    "james cook iii": "james cook",
-    "jeff wilson jr": "jeff wilson",
-    "jimmy horn jr": "jimmy horn",
-    "joe milton iii": "joe milton",
-    "john metchie iii": "john metchie",
-    # 2026-08-10: DP's CURRENT board says "Kenneth Walker III"; its 2022-era
-    # boards said "Ken Walker III". Both map to the same Sleeper player, so
-    # dated historical boards (backend/dp_values_history.py, used by the
-    # outlook backtests) join instead of silently dropping DP rank 61.
-    # Inert on the live path while DP emits the long form. The RB/WR
-    # "Kenneth Walker" collision is handled downstream by the position-strict
-    # join (#127's pos_map), not by this name map.
-    "ken walker iii": "kenneth walker",
-    "kenneth walker iii": "kenneth walker",
-    "kevin coleman jr": "kevin coleman",
-    "kyle pitts sr": "kyle pitts",
-    "laviska shenault jr": "laviska shenault",
-    "lequint allen jr": "lequint allen",
-    "lew nichols iii": "lew nichols",
-    "luther burden iii": "luther burden",
-    "marvin harrison jr": "marvin harrison",
-    "marvin mims jr": "marvin mims",
-    "mecole hardman jr": "mecole hardman",
-    "michael penix jr": "michael penix",
-    "michael pittman jr": "michael pittman",
-    "mike washington jr": "mike washington",
-    "odell beckham jr": "odell beckham",
-    "ollie gordon ii": "ollie gordon",
-    "omar cooper jr": "omar cooper",
-    "oronde gadsden ii": "oronde gadsden",
-    "patrick mahomes ii": "patrick mahomes",
-    "pierre strong jr": "pierre strong",
-    "rayray mccloud iii": "rayray mccloud",
-    "robert henry jr": "robert henry",
-    "russell gage jr": "russell gage",
-    "thomas fidone ii": "thomas fidone",
-    "travis etienne jr": "travis etienne",
-    "trent sherfield sr": "trent sherfield",
-    "tyrone tracy jr": "tyrone tracy",
-    "velus jones jr": "velus jones",
-    "vinny anthony ii": "vinny anthony",
+    # DP's 2022-era boards said "Ken Walker III"; Sleeper says "Kenneth
+    # Walker"/"Kenneth Walker III". Keeps the dated boards
+    # (backend/dp_values_history.py) joining DP rank 61.
+    "ken walker": "kenneth walker",
+    # DP's board has carried "Hollywood Brown"
+    # (tests/fixtures/outlook-hypotheses/dp-values-players-2026-08-09.csv);
+    # Sleeper id 5848 is "Marquise Brown".
+    "hollywood brown": "marquise brown",
 }
 
-# DP players with no valid Sleeper counterpart — exclude from the pool
+# DP players with no valid Sleeper counterpart — exclude from the pool.
+# Normalised DP names, suffix kept: "frank gore jr" is the son's DP row and
+# must not reach the father ("Frank Gore", Sleeper 232) or anyone else.
 DP_EXCLUDED: set[str] = {
     "bam knight",
     "barion brown",
@@ -664,6 +650,100 @@ DP_EXCLUDED: set[str] = {
     "terion stewart",
     "tyren montgomery",
 }
+
+
+def _suffix_split(normed: str) -> tuple[str, str]:
+    """('allen robinson', 'ii') from 'allen robinson ii'; never empties a name."""
+    toks = normed.split()
+    tail: list[str] = []
+    while len(toks) > 1 and toks[-1] in _GENERATIONAL_SUFFIXES:
+        tail.insert(0, toks.pop())
+    return " ".join(toks), " ".join(tail)
+
+
+def strip_generational_suffix(normed: str) -> str:
+    """'allen robinson ii' -> 'allen robinson'. Strips trailing suffix tokens
+    of an already-normalised name; a one-token name is left alone."""
+    return _suffix_split(normed)[0]
+
+
+def _suffixes_compatible(a: str, b: str) -> bool:
+    """Two suffix tails can name one person: either is absent, or equal."""
+    return not a or not b or a == b
+
+
+def dp_join_key(name: str) -> str:
+    """The DP↔Sleeper join key: normalise_name, trailing generational suffix
+    stripped, genuine aliases applied. Idempotent. `normalise_name` itself is
+    unchanged — this is a separate key space for the join only."""
+    stripped = strip_generational_suffix(normalise_name(name or ""))
+    return DP_TO_SLEEPER_NAME.get(stripped, stripped)
+
+
+def match_dp_names(candidates, dp_keys, dp_pos: dict[str, str] | None = None):
+    """Resolve Sleeper-side players onto DP map keys.
+
+    candidates: iterable of (player_id, name, position).
+    dp_keys:    the DP map keys (normalised DP names).
+    dp_pos:     {dp_key: DP position}; when given the join is position-strict
+                (#127), when None it is name-only (legacy callers).
+
+    Returns (matches, ambiguous): matches = {player_id: dp_key};
+    ambiguous = [(dp_keys, player_ids)] left unjoined.
+
+    Rules, in order:
+      1. Exact: normalise_name(name) is a DP key at the same position. Every
+         exact hit joins (unchanged from the pre-suffix join).
+      2. Otherwise by dp_join_key at the same position, against DP keys that
+         no Sleeper player matched exactly, and only when the suffixes do not
+         contradict (one side unsuffixed, or the same suffix; "jr" vs "sr"
+         is two people).
+      3. A stripped match must be unique both ways: one DP key for the player
+         and one player for the DP key. Anything else joins nobody and is
+         reported in `ambiguous`.
+    """
+    keys = set(dp_keys)
+
+    def dpos(k):
+        return dp_pos.get(k) if dp_pos is not None else None
+
+    by_join: dict[tuple, list[str]] = {}
+    for k in keys:
+        by_join.setdefault((dp_join_key(k), dpos(k)), []).append(k)
+
+    matches: dict[str, str] = {}
+    exact_taken: set[str] = set()
+    rest = []
+    for pid, name, pos in candidates:
+        pid = str(pid)
+        pos = pos if dp_pos is not None else None
+        normed = normalise_name(name or "")
+        if not normed:
+            continue
+        if normed in keys and dpos(normed) == pos:
+            matches[pid] = normed
+            exact_taken.add(normed)
+        else:
+            rest.append((pid, normed, pos))
+
+    claims: dict[str, list[str]] = {}
+    ambiguous: list[tuple[list[str], list[str]]] = []
+    for pid, normed, pos in rest:
+        suffix = _suffix_split(normed)[1]
+        group = sorted(
+            k for k in by_join.get((dp_join_key(normed), pos), ())
+            if k not in exact_taken
+            and _suffixes_compatible(suffix, _suffix_split(k)[1]))
+        if len(group) == 1:
+            claims.setdefault(group[0], []).append(pid)
+        elif group:
+            ambiguous.append((group, [pid]))
+    for k, pids in claims.items():
+        if len(pids) == 1:
+            matches[pids[0]] = k
+        else:
+            ambiguous.append(([k], sorted(pids)))
+    return matches, ambiguous
 
 
 # ---------------------------------------------------------------------------
@@ -729,9 +809,11 @@ def _fetch_dynasty_process(
     Internal: fetch DynastyProcess CSV and return:
         (elo_map, value_map, pos_map)
     where:
-        elo_map   = { normalised_name: initial_elo }
+            elo_map   = { normalised_name: initial_elo }
         value_map = { normalised_name: raw_value }  (only for value > 0)
         pos_map   = { normalised_name: DP position (QB/RB/WR/TE) }
+    Keys are DP's normalised names (suffix kept, DP_EXCLUDED dropped). Join
+    them onto Sleeper players with match_dp_names, not by exact lookup.
 
     pos_map lets consumers join by name AND position — a name-only join
     can cross positions when two NFL players share a name (#127).
@@ -801,13 +883,12 @@ def _fetch_dynasty_process(
         if normed in DP_EXCLUDED:
             continue
 
-        # Translate DP name to Sleeper name via reference table
-        lookup_key = DP_TO_SLEEPER_NAME.get(normed, normed)
-
-        elo_map[lookup_key] = round(elo, 1)
-        pos_map[lookup_key] = pos
+        # Keyed by DP's own normalised name (suffix kept); the join onto
+        # Sleeper names is match_dp_names, which ignores suffixes.
+        elo_map[normed] = round(elo, 1)
+        pos_map[normed] = pos
         if value > 0:
-            value_map[lookup_key] = value
+            value_map[normed] = value
 
     print(f"✅ Loaded {len(elo_map)} player values from DynastyProcess "
           f"({len(value_map)} with value > 0)")
@@ -956,9 +1037,9 @@ def seed_elo_for_players(
     Match your Player objects against the DynastyProcess elo_map and
     return a dict of { player.id: initial_elo }.
 
-    Matching is by exact normalised name.  The DP_TO_SLEEPER_NAME
-    reference table (applied in _fetch_dynasty_process) has already
-    translated DP names into Sleeper names, so no fuzzy fallback is needed.
+    Matching is match_dp_names: exact normalised name first, then the
+    suffix-agnostic dp_join_key (same join as the universal pool). No
+    fuzzy fallback.
 
     When `pos_map` is provided (load_consensus_maps), the match is also
     position-strict: a name hit whose DP position differs from the
@@ -970,12 +1051,14 @@ def seed_elo_for_players(
     seeded: dict[str, float] = {}
     unmatched: list[str] = []
 
-    for player in players:
-        key = normalise_name(player.name)
+    players = list(players)
+    keys, _ambiguous = match_dp_names(
+        ((p.id, p.name, p.position) for p in players), elo_map, pos_map)
 
-        if key in elo_map and (
-            pos_map is None or pos_map.get(key) == player.position
-        ):
+    for player in players:
+        key = keys.get(str(player.id))
+
+        if key is not None:
             seeded[player.id] = elo_map[key]
         else:
             seeded[player.id] = fallback_elo

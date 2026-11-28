@@ -38,11 +38,12 @@ THE NAME → SLEEPER-ID JOIN
 keyed. The join REUSES the shipped crosswalk rather than inventing one:
 
   Tier 1  `espn_service` DP crosswalk (`db_playerids.csv`), position-strict
-          (#127), with `data_loader.DP_TO_SLEEPER_NAME` applied — byte-for-byte
-          the join the live Elo-seed pipeline already performs.
-  Tier 2  same crosswalk, generational suffixes (jr/sr/ii/iii/iv/v) stripped
-          from BOTH sides. Still position-strict. This is pure name drift:
-          DP wrote "Allen Robinson II" in 2022 and "Allen Robinson" later.
+          (#127), exact normalised name.
+  Tier 2  same crosswalk keyed by `data_loader.dp_join_key` on BOTH sides —
+          trailing generational suffix (jr/sr/ii/iii/iv/v) stripped, genuine
+          aliases (`DP_TO_SLEEPER_NAME`) applied: the live pool's join key.
+          Still position-strict. This is pure name drift: DP wrote "Allen
+          Robinson II" in 2022 and "Allen Robinson" later.
   Tier 3  OPTIONAL, caller-supplied `extra_name_pos` — a second
           (normalised name, position) → sleeper_id index, e.g. built from the
           Sleeper players dump for the players actually rostered in the
@@ -72,7 +73,8 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
-from .data_loader import DP_SCORING_PARAM, DP_TO_SLEEPER_NAME, normalise_name
+from .data_loader import (DP_SCORING_PARAM, dp_join_key, normalise_name,
+                          strip_generational_suffix)
 
 # ---------------------------------------------------------------------------
 # Upstream
@@ -98,7 +100,6 @@ INDEX_PATH = os.path.join(SNAPSHOT_DIR, "index.json")
 # smaller than the raw file.
 SLIM_COLUMNS = ("player", "pos", "value_1qb", "value_2qb", "scrape_date")
 
-_SUFFIX_TOKENS = frozenset({"jr", "sr", "ii", "iii", "iv", "v"})
 
 
 # ---------------------------------------------------------------------------
@@ -233,13 +234,6 @@ def load_snapshot_rows(key: str, *, snapshot_dir: str = SNAPSHOT_DIR,
 # Name → Sleeper-id join
 # ---------------------------------------------------------------------------
 
-def strip_generational_suffix(normed: str) -> str:
-    """'allen robinson ii' -> 'allen robinson'. No-op when that would empty
-    the name (a one-token name that happens to be a suffix token)."""
-    toks = [t for t in normed.split() if t not in _SUFFIX_TOKENS]
-    return " ".join(toks) or normed
-
-
 @dataclass
 class JoinReport:
     """How a board resolved onto Sleeper ids. Callers MUST report this — a
@@ -286,11 +280,11 @@ def build_value_map(rows, *, scoring: str = "1qb", crosswalk=None,
     # tier-2 index: suffix-stripped view of the same crosswalk, position-strict
     stripped_xwalk: dict[tuple[str, str], str] = {}
     for (nm, pos), sid in xwalk.by_name_pos.items():
-        stripped_xwalk.setdefault((strip_generational_suffix(nm), pos), sid)
+        stripped_xwalk.setdefault((dp_join_key(nm), pos), sid)
     extra = extra_name_pos or {}
     stripped_extra: dict[tuple[str, str], str] = {}
     for (nm, pos), sid in extra.items():
-        stripped_extra.setdefault((strip_generational_suffix(nm), pos), sid)
+        stripped_extra.setdefault((dp_join_key(nm), pos), sid)
 
     values: dict[str, float] = {}
     report = JoinReport()
@@ -298,15 +292,16 @@ def build_value_map(rows, *, scoring: str = "1qb", crosswalk=None,
         report.total_rows += 1
         pos = (row.get("pos") or "").strip().upper()
         raw_name = normalise_name(row.get("player") or "")
-        mapped = DP_TO_SLEEPER_NAME.get(raw_name, raw_name)
-        bare = strip_generational_suffix(mapped)
+        # The live pool's join key (data_loader.dp_join_key): trailing
+        # suffix stripped, genuine aliases ("ken walker" -> "kenneth walker")
+        # applied. Applied to the crosswalk side of tiers 2/3 too.
+        bare = dp_join_key(raw_name)
 
         sid, tier = None, None
         for candidate, t in (
-            (xwalk.by_name_pos.get((mapped, pos)), 1),
             (xwalk.by_name_pos.get((raw_name, pos)), 1),
             (stripped_xwalk.get((bare, pos)), 2),
-            (extra.get((mapped, pos)) or extra.get((raw_name, pos)), 3),
+            (extra.get((raw_name, pos)), 3),
             (stripped_extra.get((bare, pos)), 3),
         ):
             if candidate:

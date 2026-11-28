@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import math
 
-from backend.data_loader import _fetch_dynasty_process, normalise_name
+from backend.data_loader import _fetch_dynasty_process, match_dp_names
 from backend.database import load_players
 from backend.ranking_service import Player
 from backend.trade_service import dynasty_value, reload_config
@@ -114,16 +114,18 @@ def load_pool_with_seeds(scoring: str = "1qb_ppr") -> list[tuple[Player, float]]
 
     db_players = load_players(position=None)
     pool: list[tuple[Player, float]] = []
+    # Same suffix-agnostic, position-strict (#127) join as the server's pool.
+    dp_key_by_id, _ = match_dp_names(
+        ((r["player_id"], r.get("full_name") or "", (r.get("position") or "").upper())
+         for r in db_players), elo_map, pos_map)
     for row in db_players:
         pos = (row.get("position") or "").upper()
         if pos not in {"QB", "RB", "WR", "TE"}:
             continue
         name = row.get("full_name") or ""
-        normed = normalise_name(name)
-        if normed not in value_map:  # no DP value > 0 → not in universal pool
+        normed = dp_key_by_id.get(str(row["player_id"]))
+        if normed is None or normed not in value_map:  # no DP value > 0 → not in pool
             continue
-        if pos_map.get(normed) != pos:
-            continue  # #127 — never name-match across positions
         player = Player(
             id=str(row["player_id"]),
             name=name,
