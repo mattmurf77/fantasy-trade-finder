@@ -12,6 +12,12 @@
 ---
 
 
+## 2026-11-28 — Win Now says why projections are unavailable (D-288), branch `fix/win-now-specific-reasons`
+
+- **What:** the `win-now.unavailable` line maps the server's `reason` to one short line: "The regular season is over. Win Now returns next season." (`postseason_in_progress_unsupported`), "Win Now is paused for this week’s games. Check back once results are final." (`live_week_unsupported`), plus seven format / state codes. Unknown or missing codes keep "Projections aren’t available for this league yet." Mobile only; no server, flag or paywall change.
+- **Guard:** `check-win-now-unavailable-reasons.js`; `check-deck-flow-polish` 3a re-specced. Scope: `docs/plans/win-now-specific-reasons/scope.md`.
+- **Open:** not seen on a device; ships with the next build.
+
 ## 2026-11-28 — Landing visit test no longer depends on the date, branch `fix/landing-visit-test-clock`
 
 - **What:** `backend/tests/test_landing_visit_event.py` sent a fixed `client_ts` of 2026-11-25. Intake marks any event more than 48 h from server time with `props.ts_suspect` (`CLIENT_TS_CLAMP_S`), so the exact-props assertion began failing on 2026-11-27 and turned `main` and every open PR red (`backend-suite (3/8)`). The request now carries the current UTC time in the browser's `toISOString()` format, which is what `web/js/landing-visit.js` sends.

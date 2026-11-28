@@ -4,6 +4,12 @@
 - **App:** clean detached checkout of `28c0efb8`, `npm ci`, `npx tsc --noEmit` clean, `test:easignore` ok, all **212** `tests/check-*.js` exit 0, `scripts/testid-lint.sh` OK. EAS build `f2836374-a522-42f9-9073-fedd17421a2c` FINISHED (confirmed with `build:list`, commit `28c0efb8`), 1.22.0 (202); submission `b9ea1b33-daf7-48e7-8a7a-b277524242aa` uploaded to App Store Connect.
 - **Not verified:** Apple's processing and tester availability; anything on a device (D-056). No checklist has been run on 202: `docs/plans/standings-display-rows/testflight-checklist.md` (30 steps) for D-285, and the other merged changes' own checklists. Whether main was ready for a build from the other changes' side (the league pass entry in NEXT asks for Shop offers converted to `useProForLeague` first) was not checked by this session; the operator asked for the build.
 
+## 2026-11-28 — Win Now specific unavailable reasons (D-288), branch `fix/win-now-specific-reasons`
+
+- **Mobile:** `npx tsc --noEmit` clean; `mobile/tests/check-*.js` **213/213** exit 0 (new `check-win-now-unavailable-reasons`, 87 checks: executes `winNowUnavailableLine` over the nine mapped codes and unknown / prefixed / inherited / missing ones, copy rules, the screen wiring, every mapped code still raised in `win_now_service.py`); `testid-lint` OK. Re-specced `check-deck-flow-polish` 3a; `check-win-now-recovery` stub gains the helper (39 passed).
+- **Sabotage, red then restored (5):** screen back to `NO_FORECAST_LINE` (3.2); `live_week_unsupported` unmapped (1.2, 4.2); em dash in a line (1.1, 2.1); server code renamed (4.1); `numberOfLines={1}` on the line (3.3).
+- **Not verified:** anything on a device (D-056); layout at 375 / 390 / 393 pt reasoned from styles only (14 pt body, no clamp). Checklist: scope §3.
+
 ## 2026-11-28 — Landing visit test clock fix, branch `fix/landing-visit-test-clock`
 
 - **Before (`origin/main` `2e5efc60`):** `pytest backend/tests/test_landing_visit_event.py` 1 failed, 3 passed (`test_landing_visit_is_accepted_and_stored`, extra `ts_suspect: True`).
