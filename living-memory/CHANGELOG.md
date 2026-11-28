@@ -12,6 +12,12 @@
 ---
 
 
+## 2026-11-28 — Win Now says why projections are unavailable (D-288), branch `fix/win-now-specific-reasons`
+
+- **What:** the `win-now.unavailable` line maps the server's `reason` to one short line: "The regular season is over. Win Now returns next season." (`postseason_in_progress_unsupported`), "Win Now is paused for this week’s games. Check back once results are final." (`live_week_unsupported`), plus seven format / state codes. Unknown or missing codes keep "Projections aren’t available for this league yet." Mobile only; no server, flag or paywall change.
+- **Guard:** `check-win-now-unavailable-reasons.js`; `check-deck-flow-polish` 3a re-specced. Scope: `docs/plans/win-now-specific-reasons/scope.md`.
+- **Open:** not seen on a device; ships with the next build.
+
 ## 2026-11-26 — Backend CI sharded across 8 runners, merged as `cb248ccf` (PR #739)
 
 - **What:** the serial `backend-tests` pytest job (54-89 min per run) became `backend-suite`, an 8-way matrix. Every runner collects the whole suite; the `.github/scripts/ci_shard.py` plugin keeps its shard's tests, split by test file and balanced by `.github/backend-test-durations.json`. `test_rules_first_deck.py` is split in two (`SPLIT_FILES`, opt-in). No new dependency.

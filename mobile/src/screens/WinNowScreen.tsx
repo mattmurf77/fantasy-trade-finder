@@ -12,7 +12,7 @@ import { useEntitlements } from '../state/useEntitlements';
 import { useProForLeague } from '../state/useLeaguePass';
 import { isUnverifiedSession, openPaywall, openVerify } from '../state/usePaywallGate';
 import type { SeasonProjection, SeasonTeam, WinNowAsset, WinNowScenario, WinNowObjective, WinNowEvaluation, SeasonMeta } from '../shared/types';
-import { probability, playoffChance, numeric, impact, nextThree, sourceReceipt, seasonStale, projectedStandings, samplingEvidence } from '../utils/winNow';
+import { probability, playoffChance, numeric, impact, nextThree, sourceReceipt, seasonStale, projectedStandings, samplingEvidence, winNowUnavailableLine } from '../utils/winNow';
 import { NO_FORECAST_LINE } from '../utils/standingsTable';
 import { ink, chalk, ice, space, radii, type } from '../theme/chalkline';
 
@@ -243,13 +243,13 @@ function WinNowContent({leagueId}: {leagueId?: string}) {
         <Action id="win-now.refresh" label={loading ? 'Loading season projections…' : 'Refresh season projections'} onPress={() => { explicitRefresh.current = true; setRefresh(n => n + 1); }} disabled={loading} />
         {refreshed && !loadError && <Text testID="win-now.refreshed" accessibilityLiveRegion="polite" style={s.caption}>Checked just now.</Text>}
         {!!loadError && <Text accessibilityRole="alert" style={s.body}>{loadError}</Text>}
-        {/* No projections: the Standings screen's line, nothing else. The
-            source receipt and the server's terse reason read as
-            "Source unavailable · timestamp unavailable · Coverage
-            unavailable" / "Source unavailable" (sim pass 2026-11-22); the
-            receipt describes a snapshot, and there is none. */}
+        {/* No projections: one line, no source receipt (it read "Source
+            unavailable · timestamp unavailable · Coverage unavailable" in
+            the 2026-11-22 sim pass; there is no snapshot to describe).
+            D-288: the line says the server's reason when the code is known
+            (season over, this week's games), else the Standings line. */}
         {baseline && baseline.status !== 'unavailable' && <Text testID="win-now.source" style={s.caption}>{sourceReceipt(baseline.meta)}</Text>}
-        {baseline?.status === 'unavailable' && <Text testID="win-now.unavailable" style={s.body}>{NO_FORECAST_LINE}</Text>}
+        {baseline?.status === 'unavailable' && <Text testID="win-now.unavailable" style={s.body}>{winNowUnavailableLine(baseline.reason, NO_FORECAST_LINE)}</Text>}
         {stale && <Text testID="win-now.stale" style={s.body}>These projections are stale. Refresh to get a supported snapshot before searching or evaluating.</Text>}
         {available && <>
           <View style={s.card}>

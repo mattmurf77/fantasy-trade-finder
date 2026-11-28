@@ -161,7 +161,7 @@ function mountWinNow(h) {
     // League pass (D-281): payEntitled = useProForLeague(leagueId); not entitled here, as above.
     '../state/useLeaguePass': {useProForLeague: () => false},
     '../state/usePaywallGate': {isUnverifiedSession: () => false, openPaywall: () => {}, openVerify: () => {}},
-    '../utils/winNow': {seasonStale: () => false},
+    '../utils/winNow': {seasonStale: () => false, winNowUnavailableLine: (_reason, fallback) => fallback},
     '../utils/standingsTable': {NO_FORECAST_LINE: 'Projections aren’t available for this league yet.'},
     '../theme/chalkline': {ink: {}, chalk: {}, ice: {}, space: {}, radii: {}, type: {}},
   };
