@@ -36,3 +36,22 @@ export function samplingEvidence(trade: WinNowScenario, objective: WinNowObjecti
   const format = (value: unknown) => finite(value) ? `${impact(0, value, objective !== 'wins')}${objective === 'wins' ? ' wins' : ''}` : 'unavailable';
   return `${label} · Sampling range ${format(evidence?.lower_bound)} to ${format(evidence?.upper_bound)}. Independent-run change ${format(evidence?.confirmation_delta)}; conservative search gain ${format(trade.conservative_season_gain)}. Sampling error only, not a forecast confidence interval.`;
 }
+
+// D-288: the Win Now screen says why the server declined, one line per
+// reason code it raises in backend/win_now_service.py (load_league /
+// load_bundle). An unknown or missing code gets the caller's fallback.
+export const WIN_NOW_UNAVAILABLE_LINES: Readonly<Record<string, string>> = {
+  postseason_in_progress_unsupported: 'The regular season is over. Win Now returns next season.',
+  live_week_unsupported: 'Win Now is paused for this week’s games. Check back once results are final.',
+  standings_not_final: 'This week’s results aren’t final yet. Check back once they are.',
+  season_not_active: 'This league’s season isn’t underway.',
+  platform_unsupported: 'Win Now works with Sleeper leagues only.',
+  best_ball_unsupported: 'Win Now doesn’t support best ball leagues.',
+  custom_start_week_unsupported: 'Win Now doesn’t support leagues that start after week 1.',
+  multiweek_playoffs_unsupported: 'Win Now doesn’t support playoff rounds longer than one week.',
+  unsupported_roster_slots: 'Win Now can’t model this league’s starting lineup.',
+};
+export function winNowUnavailableLine(reason: unknown, fallback: string): string {
+  return typeof reason === 'string' && Object.prototype.hasOwnProperty.call(WIN_NOW_UNAVAILABLE_LINES, reason)
+    ? WIN_NOW_UNAVAILABLE_LINES[reason] : fallback;
+}

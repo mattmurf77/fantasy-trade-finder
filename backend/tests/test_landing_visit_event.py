@@ -27,10 +27,9 @@ from backend.database import metadata, user_events_table
 
 
 def _now_iso():
-    """The current time as the page's toISOString() writes it. A fixed date
-    ages past the intake's 48-hour clock check, which adds ts_suspect to the
-    stored props."""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    """`new Date().toISOString()`: UTC, milliseconds, `Z`. Taken at call time;
+    a fixed date drifts past intake's 48 h clamp and gains `ts_suspect`."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
 def _landing_request():

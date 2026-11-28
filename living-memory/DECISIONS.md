@@ -1,5 +1,12 @@
 # Decisions — Fantasy Trade Finder
 
+## D-288 — Win Now says the server's reason when projections are unavailable; the generic line is only the fallback
+
+**Date:** 2026-11-28 · **Who:** the owner's ruling ("yes, show the server's specific reason"), through the main session; built by a builder subagent on `fix/win-now-specific-reasons`. Scope: `docs/plans/win-now-specific-reasons/scope.md`.
+**Context:** `/api/league/season-projections` declines with a reason code (`win_now_service.Unavailable`, sent as `reason`), but the Win Now screen printed "Projections aren’t available for this league yet." for all of them. The two common cases are expected, not faults: the regular season is over (`postseason_in_progress_unsupported`) and this week's games have started (`live_week_unsupported`), so a working feature read as broken most of each week.
+**Decision:** `winNowUnavailableLine(reason, NO_FORECAST_LINE)` in `mobile/src/utils/winNow.ts`: one short line for nine codes the server raises in `load_league` / `load_bundle` (season over, paused for this week's games, results not final, season not underway, Sleeper only, best ball, start week, multi-week playoff rounds, starting lineup); every other code, or none, keeps the generic line. The client's own copy, not the server's `message` (longer, and mentions internals). No time is promised for the live-week pause: in the last regular-season week it is followed by the season-over line, so the copy says "Check back once results are final", not "reopens". Rejected: printing the server `message` (not owner copy); mapping data or source faults (no truthful user action).
+**Consequences:** a renamed server code falls back to the generic line, and `check-win-now-unavailable-reasons` fails on it. Mobile only; the web Win Now and the Standings line are unchanged. Needs the next mobile build.
+
 ## D-287 — The landing counts visits with a fresh random id per page load, not the stored web device id
 
 **Date:** 2026-11-25 · **Who:** owner's ask (restore anonymous visit counting on the marketing landing after D-284); the per-load id is the builder's choice, for the owner to confirm. Scope: `docs/plans/web-landing-visit-count/scope.md`.

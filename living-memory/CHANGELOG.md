@@ -12,6 +12,25 @@
 ---
 
 
+## 2026-11-28 — Win Now says why projections are unavailable (D-288), branch `fix/win-now-specific-reasons`
+
+- **What:** the `win-now.unavailable` line maps the server's `reason` to one short line: "The regular season is over. Win Now returns next season." (`postseason_in_progress_unsupported`), "Win Now is paused for this week’s games. Check back once results are final." (`live_week_unsupported`), plus seven format / state codes. Unknown or missing codes keep "Projections aren’t available for this league yet." Mobile only; no server, flag or paywall change.
+- **Guard:** `check-win-now-unavailable-reasons.js`; `check-deck-flow-polish` 3a re-specced. Scope: `docs/plans/win-now-specific-reasons/scope.md`.
+- **Open:** not seen on a device; ships with the next build.
+
+## 2026-11-28 — Landing visit test no longer depends on the date, branch `fix/landing-visit-test-clock`
+
+- **What:** `backend/tests/test_landing_visit_event.py` sent a fixed `client_ts` of 2026-11-25. Intake marks any event more than 48 h from server time with `props.ts_suspect` (`CLIENT_TS_CLAMP_S`), so the exact-props assertion began failing on 2026-11-27 and turned `main` and every open PR red (`backend-suite (3/8)`). The request now carries the current UTC time in the browser's `toISOString()` format, which is what `web/js/landing-visit.js` sends.
+- **Scope:** test only. Visit counting and intake are unchanged.
+
+## 2026-11-26 — Backend CI sharded across 8 runners, merged as `cb248ccf` (PR #739)
+
+- **What:** the serial `backend-tests` pytest job (54-89 min per run) became `backend-suite`, an 8-way matrix. Every runner collects the whole suite; the `.github/scripts/ci_shard.py` plugin keeps its shard's tests, split by test file and balanced by `.github/backend-test-durations.json`. `test_rules_first_deck.py` is split in two (`SPLIT_FILES`, opt-in). No new dependency.
+- **Gate:** `backend-tests` is now a job that passes only when every shard passed, so the ruleset's required check name is unchanged. PR #735 (skip by area) later added the `changes` job on top.
+- **Concurrency:** a new push to a PR cancels that PR's superseded run; runs on `main` are never cancelled. A cancelled run shows `backend-tests` failed on the old commit; expected.
+- **Result:** 12-14 min per run on `main`. Details and the exactly-once proof are in the PR #739 description.
+- **Open:** durations were measured on a Mac, so shards range about 7-12 min in CI; regenerate from a CI junit run for tighter balance (`backend/tests/CLAUDE.md` § Running).
+
 ## 2026-11-25 — Landing page visit count, anonymous (D-287), branch `feat/web-landing-visit-count`
 
 - **What:** owner ask after D-284: count website traffic again. New `web/js/landing-visit.js` on the landing sends one `app_opened` `{launch_type: web}` per load, gated on `analytics.client_events`; fails silently. Not `events.js`: no session token, no queue replay, no invite capture.

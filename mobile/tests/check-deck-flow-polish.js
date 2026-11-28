@@ -13,7 +13,8 @@
 //   F. Win Now with no projections printed "Source unavailable · timestamp
 //      unavailable · Coverage unavailable" and "Source unavailable", and its
 //      Refresh gave no feedback. It now shows the Standings line
-//      (NO_FORECAST_LINE) and "Checked just now." after a tapped refresh.
+//      (NO_FORECAST_LINE; D-288: the server's reason when the code is known)
+//      and "Checked just now." after a tapped refresh.
 //
 // What is pinned:
 //   1. TradesScreen scrolls back to the deck slot when the fronted card goes
@@ -24,7 +25,7 @@
 //      TradesScreen's choke point still auto-runs a calculator-origin
 //      hand-off with no partner (the gate this relies on).
 //   3. WinNowScreen: no source receipt for an unavailable baseline, the
-//      unavailable line is NO_FORECAST_LINE, and a tapped refresh sets the
+//      unavailable line falls back to NO_FORECAST_LINE, and a tapped refresh sets the
 //      "Checked just now." line.
 //
 // HONEST LABEL (G-035): presence of exact wirings in source, not runtime.
@@ -82,9 +83,12 @@ const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$
 // ── 3 (F). Win Now's empty state and refresh feedback ─────────────────────
 {
   const w = strip(read('src/screens/WinNowScreen.tsx'));
-  check('3a. the unavailable line is the Standings line',
+  // Re-specced for D-288: the line is the server's reason when the code is
+  // known, else still the Standings line (check-win-now-unavailable-reasons
+  // executes the mapping).
+  check('3a. the unavailable line falls back to the Standings line',
     /import \{ NO_FORECAST_LINE \} from '\.\.\/utils\/standingsTable';/.test(w)
-      && /baseline\?\.status === 'unavailable' && <Text testID="win-now\.unavailable" style=\{s\.body\}>\{NO_FORECAST_LINE\}<\/Text>/.test(w));
+      && /baseline\?\.status === 'unavailable' && <Text testID="win-now\.unavailable" style=\{s\.body\}>\{winNowUnavailableLine\(baseline\.reason, NO_FORECAST_LINE\)\}<\/Text>/.test(w));
   check('3b. no source receipt for an unavailable baseline',
     /\{baseline && baseline\.status !== 'unavailable' && <Text testID="win-now\.source"/.test(w));
   check('3c. a tapped refresh leaves a "Checked just now." line',
