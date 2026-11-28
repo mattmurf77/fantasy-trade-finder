@@ -14,6 +14,7 @@ Harness mirrors that file (in-memory SQLite in both engines).
 """
 import json
 import uuid
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -25,13 +26,19 @@ import backend.server as server
 from backend.database import metadata, user_events_table
 
 
+def _now_iso():
+    """`new Date().toISOString()`: UTC, milliseconds, `Z`. Taken at call time;
+    a fixed date drifts past intake's 48 h clamp and gains `ts_suspect`."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
 def _landing_request():
     """The request landing-visit.js builds, field for field."""
     headers = {"Content-Type": "application/json",
                "X-Device-Id": "visit_" + str(uuid.uuid4()), "X-Source": "web"}
     body = {"platform": "web", "source": "web", "events": [{
         "event_id": str(uuid.uuid4()), "event_type": "app_opened",
-        "client_ts": "2026-11-25T12:00:00.000Z", "session_id": str(uuid.uuid4()),
+        "client_ts": _now_iso(), "session_id": str(uuid.uuid4()),
         "seq": 1, "props": {"launch_type": "web"}}]}
     return headers, body
 

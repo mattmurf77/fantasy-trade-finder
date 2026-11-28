@@ -12,6 +12,11 @@
 ---
 
 
+## 2026-11-28 — Landing visit test no longer depends on the date, branch `fix/landing-visit-test-clock`
+
+- **What:** `backend/tests/test_landing_visit_event.py` sent a fixed `client_ts` of 2026-11-25. Intake marks any event more than 48 h from server time with `props.ts_suspect` (`CLIENT_TS_CLAMP_S`), so the exact-props assertion began failing on 2026-11-27 and turned `main` and every open PR red (`backend-suite (3/8)`). The request now carries the current UTC time in the browser's `toISOString()` format, which is what `web/js/landing-visit.js` sends.
+- **Scope:** test only. Visit counting and intake are unchanged.
+
 ## 2026-11-26 — Backend CI sharded across 8 runners, merged as `cb248ccf` (PR #739)
 
 - **What:** the serial `backend-tests` pytest job (54-89 min per run) became `backend-suite`, an 8-way matrix. Every runner collects the whole suite; the `.github/scripts/ci_shard.py` plugin keeps its shard's tests, split by test file and balanced by `.github/backend-test-durations.json`. `test_rules_first_deck.py` is split in two (`SPLIT_FILES`, opt-in). No new dependency.
