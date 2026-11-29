@@ -1,5 +1,14 @@
 # Decisions — Fantasy Trade Finder
 
+## D-289 — Home tiles: the playoff card's values on one centred line without the "likely" note; Next move shows the move alone, its reason behind an info button
+
+**Date:** 2026-11-28 · **Who:** the owner, from a screenshot of Home at phone width, through the main session; built by a builder subagent on `fix/home-tiles-tidy`. Scope: `docs/plans/home-tiles-tidy/scope.md`.
+**Context:** the projected pick sat higher than the playoff chance, and Next move packed the move and its figure into one sentence ("Sell D. Kincaid (TE): projected pick 1.02 → 1.01"). Rendering the real card with react-native-web showed the ragged row was a layout bug, not the "likely" note: each value line is a 40pt wrapping row, and a wrapping row packs its line at the top (`alignContent` `flex-start`), so the pick (20pt alone) sat 10pt above the percentage (whose 40pt info button fills its line).
+**Decision:**
+- Playoff card: `figureLine` adds `alignContent: 'center'`; the "likely …" note, its VoiceOver clause and its info sentence go (D-285's Home half; Standings keeps its range rows).
+- Next move: the line is "Sell {name} ({pos})" / "Buy {name} ({pos})" (the selling team is not named). An info button beside it (the playoff card's toggle, nested in the card's Pressable so a tap on it never runs Find trades) opens one `StatRow`: "Projected pick · 1.02 → 1.01", else "Top-3 pick chance", else "Playoff chance" (the old line's rule). VoiceOver reads the card as one button with move and reason, so the info button is not a separate VoiceOver stop.
+**Consequences:** a sighted user taps once more to see the figure. The 2026-11-22 alignment guard checked styles, not layout; `check-direction-card.js` M3 now requires the wrap to centre. Needs the next mobile build; not seen on a device.
+
 ## D-288 — Win Now says the server's reason when projections are unavailable; the generic line is only the fallback
 
 **Date:** 2026-11-28 · **Who:** the owner's ruling ("yes, show the server's specific reason"), through the main session; built by a builder subagent on `fix/win-now-specific-reasons`. Scope: `docs/plans/win-now-specific-reasons/scope.md`.

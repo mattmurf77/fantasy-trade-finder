@@ -181,8 +181,15 @@ for (const [name, data, flags] of [
       `M2. ${name}: the View column mirrors a figure (padding, gap, a label-styled spacer hidden from accessibility)`);
     // M3: one line height for all three: the pick line and the percentage line
     // are the same style, and the View control matches its min height and centring.
+    // D-289: the line wraps (flexWrap), so alignItems alone centres nothing in
+    // the 40pt box: Yoga packs a wrapped line at the top (alignContent
+    // 'flex-start'), and the pick (a 20pt line alone) sat 10pt above the
+    // percentage (whose 40pt info button fills its line). alignContent
+    // 'center' puts both values on one centre line (rendered with
+    // react-native-web: data/review/home-tiles-tidy-2026-11-28).
     check(pLine.props.style === kLine.props.style && flat(kLine.props.style).minHeight === 40
         && flat(kLine.props.style).alignItems === 'center'
+        && (flat(kLine.props.style).flexWrap !== 'wrap' || flat(kLine.props.style).alignContent === 'center')
         && flat(v.props.style).minHeight === flat(kLine.props.style).minHeight && flat(v.props.style).justifyContent === 'center',
       `M3. ${name}: the percentage, the pick and "View ›" share one 40pt centred line`);
     // M4: the lines hold the values only; "last saved" and "owned by" sit under them.

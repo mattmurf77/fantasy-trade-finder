@@ -13,9 +13,11 @@ New server flag **`league.next_move`** (code default false, shipped true). With 
 
 | Card's direction (`team_direction.primary`) | Row | Tap |
 |---|---|---|
-| Draft pick | "Next move" / "Sell R. Sato (WR): projected pick 1.06 → 1.04" / "Find trades ›" | Find a Trade with R. Sato on the give side, exactly as his row's "Find trades" on Improve Draft Pick |
-| Playoffs | "Next move" / "Buy D. Ortega (RB) from Sellers FC: playoff chance 55% → 63%" / "Find trades ›" | Find a Trade with D. Ortega on the receive side and his team as the partner, exactly as his row's "Find trades" on Improve Playoff Chances |
+| Draft pick | "Next move" / "Sell R. Sato (WR)" + info button / "Find trades ›"; the info button opens one row "Projected pick · 1.06 → 1.04" | Find a Trade with R. Sato on the give side, exactly as his row's "Find trades" on Improve Draft Pick |
+| Playoffs | "Next move" / "Buy D. Ortega (RB)" + info button / "Find trades ›"; the info button opens one row "Playoff chance · 55% → 63%" | Find a Trade with D. Ortega on the receive side and his team as the partner, exactly as his row's "Find trades" on Improve Playoff Chances |
 | Neither, or no move to suggest | nothing (no placeholder, no error text) | — |
+
+**D-289 (2026-11-28, the owner from a phone-width screenshot: "The next move tile should just list the suggested move with an 'i' icon that tells the user why we're suggesting the move"):** the line is the move only. The figure that used to follow the colon is behind an info button beside the move, the playoff card's own toggle (same icon, size, hit area and accessibility props), which opens one label / value row (`StatRow`) inside the card. The button is nested in the row's `Pressable`, so tapping it never runs "Find trades". VoiceOver reads the row as one button whose label carries the move and the reason. Which measure the row names is the rule the line used before (below, §7).
 
 The direction is the card's own: the server's `team_direction.primary`, which follows the saved team outlook and the playoff chance (D-270's 45% lean, Rebuilding / Tanking saved outlooks lean to the draft pick). There is no second way to pick it.
 
@@ -99,7 +101,7 @@ When `state` is `none`, every field after `direction` is null. (D-279, 2026-11-2
 
 ## 4. Where it renders, and what a tap does
 
-- `mobile/src/components/home/HomeNextMove.tsx`, mounted by `HomeHub` directly under `HomePlayoffBanner` (Home only). Card construction (ink-1, hairline, radius md), one `Pressable` row ≥ 44pt: the label "Next move", the one line, and `RowAction` "Find trades ›". testIDs `home.next-move`, `home.next-move.line`. It reads the card's cached forecast (same key, fetcher and staleTime) and HomeHub's shared rosters query: no new request.
+- `mobile/src/components/home/HomeNextMove.tsx`, mounted by `HomeHub` directly under `HomePlayoffBanner` (Home only). Card construction (ink-1, hairline, radius md), one `Pressable` card ≥ 44pt: the label "Next move", the move line with the info button beside it (`home.next-move.line.row`: `home.next-move.line`, `home.next-move.explain`), and `RowAction` "Find trades ›" in a column that lines up with the move line (`home.next-move.action.column`, spacer `home.next-move.action.spacer`). Open, the card adds `home.next-move.explanation` holding one `StatRow` (`home.next-move.why`). testIDs `home.next-move`, `home.next-move.line` (D-278) and the D-289 ones above. It reads the card's cached forecast (same key, fetcher and staleTime) and HomeHub's shared rosters query: no new request.
 - Tap (`HomeHub.onNextMove`): `track('home_tile_tapped', {tile: 'next_move'}, 'Home')` → `armReturn('next_move')` (the "‹ Home" bar on Trades, as the "Find a trade" tile; `navContinuity.homeReturnTabFor`) → `utils/homeNextMove.nextMoveTap`, which runs the list row's own hand-off (`maxPfMoves.handOffToFinder` / `playoffTargets.handOffToFinder`): the same finder pins, the same `finder_target_pinned`, and the same params (`finderNavParams`: Trades › TradesHome, `canvasPrefill`, `pop: true`). The pages are root-stack pushes and reach the tab with `popTo('Main', params)`; Home is inside the tabs, so it calls `navigation.navigate(params.screen, params.params)`: the same destination and params.
 - No second link to the full list: the card's "View ›" already opens the half sheet whose rows open both Improve pages.
 
@@ -109,7 +111,7 @@ When `state` is `none`, every field after `direction` is null. (D-279, 2026-11-2
 - [x] **Unit tests:** `backend/tests/test_next_move.py` (the pure composer: both directions, every `none` state, the saved outlook, never a player the list would not show first, the real fixture blocks), `backend/tests/test_next_move_read.py` (flag off byte-identical, the block on the read equals the composer over the served blocks, gates on the read, `read_failed`, the flag's registration / shipping / client default / single reader), `backend/tests/test_next_move_analytics.py` (the tile documented, props unchanged, the tap and the hand-off land with screen Home).
 - [x] **Code-walk proof:** the read composes after the direction block (`backend/league_projections/api.py:249-250`, `next_move_block` at `:160-170`, never raises); the composer's order (`backend/league_projections/next_move.py:105-122`, sell gates `:51-83`, buy gates `:86-102`); the app's checks (`mobile/src/utils/homeNextMove.ts:41-53` block, `:57-65` sell roster, `:69-73` buy owner, `:107-131` view); the tap (`mobile/src/components/home/HomeHub.tsx:214-224`), the mount (`:439-441`).
 - [x] **Manual TestFlight checklist:** §9.
-- `testID`s added: `home.next-move`, `home.next-move.line`.
+- `testID`s added: `home.next-move`, `home.next-move.line`. D-289 added `home.next-move.line.row`, `home.next-move.explain`, `home.next-move.explanation`, `home.next-move.why`, `home.next-move.action.column`, `home.next-move.action.spacer`.
 
 ## 6. Docs scope
 
@@ -134,19 +136,20 @@ When `state` is `none`, every field after `direction` is null. (D-279, 2026-11-2
 
 ## 7. Every new string
 
-All user-facing; source `mobile/src/utils/homeNextMoveCopy.ts`. `{…}` are fills: `{short_name}` and `{position}` from the block; `{team}` the seller's name as the targets list shows it; pick labels as sent; percentages through the lists' formatters (`playoffOddsText` whole percent, `formatPct`).
+All user-facing; source `mobile/src/utils/homeNextMoveCopy.ts`. `{…}` are fills: `{short_name}` and `{position}` from the block; pick labels as sent; percentages through the lists' formatters (`playoffOddsText` whole percent, `formatPct`); `{why_label}` / `{why_value}` the info row's label and value. The table is D-289's (the D-278 `NM-SELL.pick` / `.top3` / `.playoff` sentences are gone).
 
 | Id | String |
 |---|---|
 | `NM-LABEL` | Next move |
-| `NM-SELL.pick` | Sell {short_name} ({position}): projected pick {now} → {after} |
-| `NM-SELL.top3` | Sell {short_name} ({position}): top-3 pick chance {now} → {after} |
-| `NM-SELL.playoff` | Sell {short_name} ({position}): playoff chance {now} → {after} |
-| `NM-BUY` | Buy {short_name} ({position}) from {team}: playoff chance {now} → {after} |
+| `NM-SELL` | Sell {short_name} ({position}) |
+| `NM-BUY` | Buy {short_name} ({position}) |
+| `NM-WHY.top3` | Top-3 pick chance |
+| `NM-WHY.change` | {now} → {after} |
+| `NM-INFO` | About next move |
 | `NM-ACTION` | Find trades |
-| `NM-A11Y` | Next move. {line}. Find trades for {short_name}. |
+| `NM-A11Y` | Next move. {line}. {why_label}, {why_value}. Find trades for {short_name}. |
 
-A sell uses `NM-SELL.pick` when the projected pick changes, else `NM-SELL.top3` when the top-3 chance changes at whole percents, else `NM-SELL.playoff`. "Find trades for {short_name}" is the lists' own button wording.
+The info row's label: a sell names "Projected pick" when the projected pick changes, else `NM-WHY.top3` when the top-3 chance changes at whole percents, else "Playoff chance"; a buy names "Playoff chance". "Projected pick" and "Playoff chance" are the playoff card's own labels (`utils/directionPagesCopy` `SUM.pick` / `SUM.playoff`), reused, not copied. The value is `NM-WHY.change`. "Find trades for {short_name}" is the lists' own button wording.
 
 ## 8. What is not built
 
@@ -166,9 +169,9 @@ Needs the app build with this change and the server deployed. Use a Sleeper leag
 
 Flag on (`league.next_move` true, the shipped value):
 
-1. Team leaning to the playoffs (playoff chance over 45%, outlook not Rebuilding or Tanking), Improve Playoff Chances showing a list: Home shows one row under the playoff card, "Next move", "Buy <first player on that page> (<pos>) from <his team>: playoff chance X% → Y%", and "Find trades ›". X and Y match that player's row on the page.
+1. Team leaning to the playoffs (playoff chance over 45%, outlook not Rebuilding or Tanking), Improve Playoff Chances showing a list: Home shows one row under the playoff card, "Next move", "Buy <first player on that page> (<pos>) from <his team>" with an info button beside it, and "Find trades ›". Tap the info button: Find a Trade does NOT open; one row appears inside the card, "Playoff chance" left and "X% → Y%" right, X and Y matching that player's row on the page. Tap it again: the row closes.
 2. Tap it: Find a Trade opens with that player on the receive side and his team as the trade partner (as the page row's "Find trades"); "‹ Home" shows under the top bar and returns to Home.
-3. Save a Rebuilding outlook (or use a team at 45% or lower) with your own pick and the draft-order question unanswered or answered "Lowest max PF": after the card refreshes, the row reads "Sell <first player on Improve Draft Pick> (<pos>): projected pick A → B" with A → B matching that row's "Projected pick" when opened.
+3. Save a Rebuilding outlook (or use a team at 45% or lower) with your own pick and the draft-order question unanswered or answered "Lowest max PF": after the card refreshes, the row reads "Sell <first player on Improve Draft Pick> (<pos>)"; its info row reads "Projected pick · A → B" with A → B matching that row's "Projected pick" when opened.
 4. Tap it: Find a Trade opens with that player on the give side; "‹ Home" shows.
 5. Mark that player Keep: the row disappears (it does not move to the next player).
 6. Answer the draft-order question "Reverse standings" (or "Lottery or other"), or have another team own your pick: no sell row (the card shows no projected pick for the first; Improve Draft Pick has no rows). Answer "Lowest max PF" again: the row returns.
@@ -176,6 +179,7 @@ Flag on (`league.next_move` true, the shipped value):
 8. A clinched or eliminated team, or "playoff chance already 99% or higher": no row.
 9. An ESPN or MFL league: no row, no error.
 10. League rankings' playoff card: no row there.
+10a. (D-289) At 375pt and 390pt (iPhone SE / 16e / 16), with a long name or a long seller team name: the move wraps beside the info button and never runs under "Find trades ›"; "Find trades ›" sits level with the move line. VoiceOver on the row reads the move, the reason and "Find trades for <name>" in one element.
 
 Flag off (`league.next_move` false + reload):
 
