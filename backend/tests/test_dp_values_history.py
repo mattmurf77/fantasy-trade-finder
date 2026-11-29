@@ -240,16 +240,17 @@ def test_ken_walker_iii_short_form_resolves_on_the_2022_board():
     the current board says "Kenneth Walker III". Both must reach the one
     Sleeper player, or the 2022 backtest silently drops DP rank 61 (the gap
     disclosed in the 2026-08-09 revalidation report §2). Guards the
-    `ken walker iii` entry in data_loader.DP_TO_SLEEPER_NAME."""
-    from backend.data_loader import DP_TO_SLEEPER_NAME
+    `ken walker` alias in data_loader.DP_TO_SLEEPER_NAME, as behaviour: every
+    form DP or Sleeper has used reaches the same join key."""
+    from backend.data_loader import dp_join_key
 
-    assert DP_TO_SLEEPER_NAME.get("ken walker iii") == "kenneth walker"
-    # The long form DP uses today must still map to the same player.
-    assert DP_TO_SLEEPER_NAME.get("kenneth walker iii") == "kenneth walker"
+    forms = {"Ken Walker III", "Kenneth Walker III", "Kenneth Walker"}
+    assert {dp_join_key(f) for f in forms} == {"kenneth walker"}
 
-    # The board's value map is keyed by SLEEPER ID, so assert against the
-    # join report instead: no Walker may remain unmatched on the 2022 board.
-    _vals, rep, _meta = dvh.values_as_of(dvh.week_boundary(2022, 0))
+    # No Walker may remain unmatched on the 2022 board, and the short form
+    # must land on the RB's Sleeper id (8151), not some other Walker.
+    vals, rep, _meta = dvh.values_as_of(dvh.week_boundary(2022, 0))
     unmatched_walkers = [n for n, _pos in rep.unmatched_names
                          if "walker" in n.lower()]
     assert unmatched_walkers == [], unmatched_walkers
+    assert vals.get("8151", 0) > 0

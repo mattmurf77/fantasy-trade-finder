@@ -85,7 +85,7 @@ from .ranking_service import RankingService, Player, TIER_CONFIG, ORDERED_TIERS
 # #320 pick-badge defect (see `_pick_tier` in /api/league/picks). Value-scale
 # numbers invert with `_trade_service_mod.value_to_elo`.
 from .data_loader import (load_consensus_maps, seed_elo_for_players,
-                          normalise_name)
+                          normalise_name, match_dp_names, DP_EXCLUDED)
 from .database import (
     init_db,
     load_founder_label_overrides, save_founder_label_overrides,
@@ -1668,6 +1668,11 @@ def build_universal_pool(
     RB), and without the position check every Sleeper namesake inherited the
     one DP row's value and entered the pool — a duplicate at the wrong
     position. When None (legacy callers), the join stays name-only.
+
+    The name join is `data_loader.match_dp_names`: exact normalised name
+    first, then suffix-agnostic (Sleeper and DP disagree on "Jr."/"III",
+    and which side carries it has changed before). Afterwards
+    `_warn_unjoined_top_dp` logs DP's valuable rows that joined nobody.
     """
     if not sleeper_cache or not dp_vals:
         return [], {}
@@ -1685,32 +1690,38 @@ def build_universal_pool(
     except Exception:
         db_by_id = {}
 
+    # Resolve Sleeper players onto DP rows ONCE, against every DP row (value
+    # 0 included, so an exact hit on a worthless row still claims its player
+    # rather than letting him take a namesake's value by suffix). #127 — the
+    # join is position-strict when dp_pos is given: a namesake at another
+    # position (Kenneth Walker WR) never inherits the value meant for the
+    # real asset (Kenneth Walker III, RB).
+    dp_keys = set(dp_vals) | set(dp_elo or ()) | set(dp_pos or ())
+    joinable = []
+    for pid, p_data in sleeper_cache.items():
+        pos = (p_data.get("position") or "").upper()
+        full_name = p_data.get("full_name") or ""
+        if pos in VALID_POSITIONS and full_name:
+            joinable.append((pid, full_name, pos))
+    dp_key_by_id, ambiguous = match_dp_names(joinable, dp_keys, dp_pos)
+    ambiguous = [(ks, ids) for ks, ids in ambiguous if any(k in dp_vals for k in ks)]
+    if ambiguous:
+        log.warning("DP-JOIN-AMBIGUOUS: %d DP name(s) match more than one Sleeper "
+                    "player (or vice versa) after ignoring suffixes; left unjoined: %s",
+                    len(ambiguous),
+                    "; ".join(f"{'/'.join(ks)} -> {','.join(ids)}" for ks, ids in ambiguous))
+
     for pid, p_data in sleeper_cache.items():
         pid_str = str(pid)
         if pid_str in seen_ids:
             continue
 
         pos = (p_data.get("position") or "").upper()
-        if pos not in VALID_POSITIONS:
-            continue
-
         full_name = p_data.get("full_name") or ""
-        if not full_name:
-            continue
 
-        # Check if this player has a DP value > 0
-        # The DP_TO_SLEEPER_NAME reference table has already been applied
-        # inside _fetch_dynasty_process, so dp_vals keys use Sleeper names.
-        # Exact match only — no fuzzy fallback.
-        normed = normalise_name(full_name)
-        if normed not in dp_vals:
-            continue  # no DP value → skip
-
-        # #127 — never name-match across positions: the DP row's position
-        # must agree with the Sleeper player's, or a namesake at another
-        # position (Kenneth Walker WR) silently inherits the value meant
-        # for the real asset (Kenneth Walker III, RB).
-        if dp_pos is not None and dp_pos.get(normed) != pos:
+        # Only players with a DP value > 0 enter the pool.
+        normed = dp_key_by_id.get(pid_str)
+        if normed is None or normed not in dp_vals:
             continue
 
         seen_ids.add(pid_str)
@@ -1790,9 +1801,31 @@ def build_universal_pool(
         ))
         seeds[pick_id] = seed_elo
 
+    _warn_unjoined_top_dp(dp_vals, {dp_key_by_id[i] for i in seen_ids})
+
     log.info("✅ Universal player pool: %d players with DP value > 0 + %d generic picks",
              len(players) - len(GENERIC_PICK_SEEDS), len(GENERIC_PICK_SEEDS))
     return players, seeds
+
+
+# Silent-failure guard for the DP↔Sleeper join: the top N valued DP rows
+# should all land in the pool. When one doesn't (a source renamed a player,
+# a suffix flipped), log it rather than serve a pool that quietly lacks him.
+DP_JOIN_GUARD_TOP_N = 150
+
+
+def _warn_unjoined_top_dp(dp_vals: dict[str, float], joined: set[str]) -> list[str]:
+    """Log one DP-JOIN-GAP warning naming the top-N valued DP rows (value
+    > 0, DP_EXCLUDED ignored) that joined no Sleeper player. Returns them."""
+    top = sorted((k for k, v in dp_vals.items() if v > 0 and k not in DP_EXCLUDED),
+                 key=lambda k: (-dp_vals[k], k))[:DP_JOIN_GUARD_TOP_N]
+    missing = [k for k in top if k not in joined]
+    if missing:
+        log.warning("DP-JOIN-GAP: %d of DynastyProcess's top %d valued players did not "
+                    "join a Sleeper player and are missing from the pool: %s",
+                    len(missing), len(top),
+                    ", ".join(f"{k} ({dp_vals[k]:g})" for k in missing))
+    return missing
 
 
 def _load_dp_maps(fmts: list[str]) -> None:

@@ -62,7 +62,7 @@ From `values-players.csv` (columns present in the live file: `player, pos, team,
 
 | Column | Used for |
 |---|---|
-| `player` | Name join key → `normalise_name()` → `DP_TO_SLEEPER_NAME` reference table → Sleeper player id |
+| `player` | Name join key → `normalise_name()` → `data_loader.match_dp_names` (exact name, else `dp_join_key`: trailing Jr/Sr/II–V stripped on both sides + `DP_TO_SLEEPER_NAME` aliases) → Sleeper player id |
 | `pos` | Filtered to `{QB, RB, WR, TE}`; also carried as `pos_map` so joins stay position-strict (#127 — two NFL players can share a normalised name, e.g. "Kenneth Walker" WR vs "Kenneth Walker III" RB) |
 | `value_1qb` / `value_2qb` | The dynasty trade value (0–10000), selected by scoring format; mapped to seed Elo via the affine `seed_elo_for_value()` curve (see the module docstring in `data_loader.py` for the calibration) |
 

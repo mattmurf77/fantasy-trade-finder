@@ -1,3 +1,12 @@
+## 2026-11-28 — DynastyProcess-to-Sleeper name join drops suffixed players, branch `fix/dp-sleeper-suffix-join`
+
+- **Fault:** Sleeper's `full_name` now carries generational suffixes ("James Cook III", "Kenneth Walker III", "Kyle Pitts Sr."); `DP_TO_SLEEPER_NAME` still stripped them from DynastyProcess names, so the exact-name join in `build_universal_pool` dropped those players from the pool and value list. Production on 2026-11-28: 591 Superflex assets, no Cook, Walker or Pitts.
+- **What changed:** `match_dp_names` in `backend/data_loader.py`: exact name and position first, then a suffix-stripped match at the same position that must be unique both ways, never across differing suffixes. Alias map cut to two nicknames. `DP-JOIN-GAP` (top 150) and `DP-JOIN-AMBIGUOUS` warnings. Same rule in the KTC blend, `dp_values_history.py` and two offline scripts.
+- **Backend (Python 3.12, local, `1df25c05`):** `pytest backend/tests` **16382 passed, 43 skipped, 1 failed**. The failure, `test_landing_visit_event.py::test_landing_visit_is_accepted_and_stored` (extra `ts_suspect`), also fails on untouched `464ac175`. Run by the builder subagent; the reviewing session re-ran the eight join-related files (`test_dp_suffix_join` new with 28 tests, `test_dp_crosswalk_position`, `test_dp_values_history`, `test_ktc_blend`, `test_universal_pool_retry`, `test_mock_draft`, `test_players_refresh`, `test_dp_format_mapping`): **238 passed**.
+- **Live data (builder, read-only fetch of DynastyProcess and Sleeper):** valued rows joined 577 → 617 (1QB) and 591 → 631 (Superflex); pool 579 → 619 and 593 → 633. Every previously matched player keeps id, position and seed value. No ambiguous groups.
+- **Not fixed:** Travis Hunter (Sleeper position `DB`, `fantasy_positions` `["DB","WR"]`) stays out; the guard names him. Five players of value 1-2 still unjoined.
+- **Not verified:** the blend against live KeepTradeCut data (more suffix matches can shift blended values slightly); anything on Render; CI had not run when this was written. No mobile or web change.
+
 ## 2026-11-26 — Release: TestFlight 1.22.0 (202) from `main` `28c0efb8`
 
 - **What it carries:** the first build since 201 (`df3bc0b4`). Standings display rows (D-285, PR #740, merged as `4f385af3` with `--match-head-commit` on twelve green CI jobs) plus every app change merged in between: PRs #717, #718, #719, #720, #729 (launch cuts), #715 (paid launch), #734, #731 (league pass client, flag off) and #732.

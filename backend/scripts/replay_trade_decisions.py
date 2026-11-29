@@ -34,7 +34,7 @@ from collections import defaultdict
 from sqlalchemy import select
 
 import backend.feature_flags as feature_flags
-from backend.data_loader import _fetch_dynasty_process, normalise_name
+from backend.data_loader import _fetch_dynasty_process, match_dp_names
 from backend.database import (
     engine,
     league_members_table,
@@ -118,16 +118,19 @@ def build_pool(scoring_format: str) -> tuple[dict[str, Player], dict[str, float]
         print("  WARNING: DynastyProcess fetch failed — pool will be empty "
               "and every league will be skipped.")
 
-    for row in load_players(position=None):
+    rows = load_players(position=None)
+    # Same suffix-agnostic, position-strict (#127) join as the server's pool.
+    dp_key_by_id, _ = match_dp_names(
+        ((r["player_id"], r.get("full_name") or "", (r.get("position") or "").upper())
+         for r in rows), elo_map, pos_map)
+    for row in rows:
         pos = (row.get("position") or "").upper()
         if pos not in {"QB", "RB", "WR", "TE"}:
             continue
         name = row.get("full_name") or ""
-        normed = normalise_name(name)
-        if normed not in value_map:
+        normed = dp_key_by_id.get(str(row["player_id"]))
+        if normed is None or normed not in value_map:
             continue
-        if pos_map.get(normed) != pos:
-            continue  # #127 — never name-match across positions
         pid = str(row["player_id"])
         players[pid] = Player(
             id=pid,
