@@ -493,6 +493,94 @@ check('6a. the new events are registered with exactly the props sent; purchases 
   }
 });
 
+// ═══ 7. page A — components/PaywallThreePlans.tsx and its paywall branch ═══
+function loadThree() {
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: Object.assign({}, props || {}, { children: children.length <= 1 ? children[0] : children }) }),
+    Fragment: 'Fragment',
+  };
+  return load('components/PaywallThreePlans.tsx', {
+    react: Object.assign({ __esModule: true, default: React }, React),
+    'react-native': { ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', ScrollView: 'ScrollView', StyleSheet: { create: (x) => x }, View: 'View' },
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    './chalkline/Text': { __esModule: true, default: 'ChalkText' },
+    './chalkline': { Button: 'Button', Icon: 'Icon' },
+    '../theme/chalkline': { chalk: tokens, ice: tokens, ink: tokens, radii: tokens, space: tokens },
+    '../copy/monetization': copy,
+  });
+}
+const THREE = {
+  invitee: null, headline: 'H', body: null, inviteeBoard: false, otherLeagueLine: null,
+  rows: [{ id: 'a', title: 'Fleeced Pro Annual', price: 'PA/year' }, { id: 'm', title: 'Fleeced Pro Monthly', price: 'PM/month' },
+    { id: 'l', title: 'Fleeced League Pass', sub: 'Your whole league', price: 'LP/year' }],
+  selectedId: 'a', onSelect() {}, freeLine: null, ctaLabel: 'Subscribe', onCta() {}, ctaLoading: false, ctaDisabled: false,
+  statusSlot: null, loading: false, empty: false, dismissible: true, busy: false,
+  onClose() {}, onRestore() {}, onTerms() {}, onPrivacy() {},
+};
+
+check('7a. [executed] page A: headline, the lead-in, the four bullets (mon.up.b1, b2, b3, mon.up.b4), three radio rows (prices in data-lg, the league row\'s "Your whole league"), one button, the four links; the free line only when passed', () => {
+  const A = loadThree().default;
+  let t = renderTree(A(THREE));
+  const txt = textOf(t);
+  for (const w of ['H', copy.MON['mon.pay.value'], copy.MON['mon.up.b1'], copy.MON['mon.pay.b2'], copy.MON['mon.pay.b3'], copy.MON['mon.up.b4'],
+    'Not now', 'Restore purchases', 'Terms of Use', 'Privacy Policy']) assert(txt.includes(w), `A says ${w}`);
+  const rows = findAll(t, (x) => x.props.accessibilityRole === 'radio');
+  eq(rows.length, 3, 'three radio rows');
+  eq(findAll(t, (x) => x.props.accessibilityRole === 'radiogroup').length, 1, 'a radiogroup');
+  eq(JSON.stringify(rows.map((r) => r.props.accessibilityState.selected)), '[true,false,false]', 'selection');
+  const league = byId(t, 'paywall-plan-l');
+  assert(textOf(league).includes('Fleeced League Pass') && textOf(league).includes('Your whole league'), 'league row');
+  eq(league.props.accessibilityLabel, 'Fleeced League Pass. Your whole league. LP/year.', 'league row label');
+  for (const r of rows) eq(findAll(r, (x) => x.type === 'ChalkText' && x.props.variant === 'dataLg').length, 1, `${r.props.testID}: the price is data-lg`);
+  eq(findAll(t, (x) => x.type === 'Button').length, 1, 'one button');
+  assert(!/free/i.test(txt), 'paid state: no "free"');
+  t = renderTree(A(Object.assign({}, THREE, { freeLine: 'FREE-LINE' })));
+  eq(textOf(byId(t, 'paywall-three-plans-free-line')), 'FREE-LINE', 'the free line as passed');
+});
+
+check('7b. [shape] page A omits, by D-290, the disclosure, mon.lock.free, the Founding GMs block, the per-month sub line, the Founder comparison and the league pass link; it has no purchase, restore or query of its own', () => {
+  const s = strip(read('components/PaywallThreePlans.tsx'));
+  for (const [re, what] of [
+    [/disclosure|paywall-disclosure/, 'the disclosure() billing sentence'],
+    [/mon\.lock\.free/, 'mon.lock.free'],
+    [/mon\.club|FOUNDER|founder/i, 'the Founding GMs block / Founder comparison'],
+    [/annualSub|annualSubLine|per.?month/i, 'the annual per-month sub line'],
+    [/LeaguePassPaywallEntry|mon\.lp\.entry/, 'the league pass link'],
+    [/purchasePackage|restorePurchases|useQuery|api\/purchases|api\/billing/, 'a purchase, restore or request'],
+    [/FeedbackFAB/, 'a FeedbackFAB'],
+  ]) assert(!re.test(s), `A renders ${what}`);
+  assert(!/[$€£]\d/.test(s.replace(/\$\{/g, '')), 'no price literal');
+  assert(/D-290/.test(read('components/PaywallThreePlans.tsx')) && /disclosure\(\)/.test(read('components/PaywallThreePlans.tsx')), 'the omission is recorded by decision in the header');
+  const p = strip(read('screens/PaywallScreen.tsx'));
+  assert(/if \(upsell\.threePlans \|\| \(upsell\.flags\.plans && configQuery\.isLoading\)\) \{/.test(p), 'A only while its flag is on');
+  assert(/const freeLine = leagueOn\s*\? \(upsell\.league\.freeMonth === true && leaguePrice \? trialLine\('annual', leaguePrice\) : null\)\s*: \(eligible && selected \? trialLine\(selected\.period, selected\.price\) : null\);/.test(p),
+    'the free line: the league row on === true, a Pro row on StoreKit eligibility');
+  assert(/navigation\.navigate\('LeaguePass', \{ source: UPSELL_SOURCE\.plans \}\);/.test(p), 'the league row opens LeaguePass');
+  assert(/headline=\{headlineFor\(source, kind\)\}/.test(p) && /body=\{body\}/.test(p) && /otherLeagueLine=\{<LeaguePassOtherLeagueLine \/>\}/.test(p), 'the source lines and R26 stay');
+  assert(/rows\.push\(\{ id: leagueId, title: LEAGUE_PLAN_TITLE, sub: MON\['mon\.up\.lp\.sub'\], price: pricePerPeriod\('annual', leaguePrice\) \}\);/.test(p), 'the league row from StoreKit / config');
+  // The control paywall keeps its disclosure pins (check-paywall 12 and check-paywall-gate 4h run unchanged).
+  eq((p.match(/testID="paywall-disclosure"/g) || []).length, 1, 'the control disclosure stays, once');
+});
+
+check('7c. text fits at 375 / 390 / 393 pt: each plan title beside a US price (11 glyphs) on one line in a plan row; the bullets on one line; a longer store price wraps the title, never overflows (the title shrinks, the price does not)', () => {
+  // Advance widths (pt) measured 2026-11-30 from the app's own font files
+  // (the design source's fonts/, the same TTFs as @expo-google-fonts) with
+  // a cmap + hmtx reader, no kerning: Archivo SemiBold 16 / Regular 14,
+  // IBM Plex Mono SemiBold 22 (13.2 per glyph). Display letter-spacing added.
+  const TITLE = { 'Fleeced League Pass': 157.0, 'Fleeced Pro Monthly': 150.7, 'Fleeced Pro Annual': 143.7, 'Just me': 58.3, 'My league': 74.8 };
+  const PRICE_US = 145.2; // "$99.99/year", "$24.99/year", "$4.99/month"
+  const LONGEST_BULLET = 301.6; // "A trade deck that weighs your rankings and theirs"
+  for (const screen of [375, 390, 393]) {
+    const rowInner = screen - 2 * 16 - 2 * (12 + 1) - 8; // page padding, row padding + border, gap
+    for (const [t, w] of Object.entries(TITLE)) assert(w + PRICE_US <= rowInner, `${screen}pt: "${t}" + price = ${w + PRICE_US} > ${rowInner}`);
+    assert(LONGEST_BULLET <= screen - 2 * 16 - 16 - 8, `${screen}pt: the longest bullet wraps`);
+  }
+  for (const rel of ['components/PaywallThreePlans.tsx', 'screens/LeagueUpsellScreen.tsx']) {
+    const s = strip(read(rel));
+    assert(/planLeft: \{ flex: 1, minWidth: 0/.test(s) && /price: \{ flexShrink: 0, textAlign: 'right' \}/.test(s), `${rel}: the title shrinks, the price never does`);
+  }
+});
+
 // ── run ───────────────────────────────────────────────────────────────────
 (async () => {
   console.log('check-league-upsell');
