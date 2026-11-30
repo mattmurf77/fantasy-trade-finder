@@ -102,7 +102,7 @@ export function useLeagueUpsell(config: PaywallConfig | undefined): LeagueUpsell
     base,
     flags,
     threePlans: threePlansOn(base, flags),
-    preOrder: prePurchaseOrder(base, flags, row.freeMonth),
+    preOrder: prePurchaseOrder(base, flags, row.freeMonth, row.price),
     league: { productId: product?.product_id ?? null, price: row.price, freeMonth: row.freeMonth },
   };
 }
@@ -133,19 +133,43 @@ export async function claimFirst(userId: string, order: readonly UpsellPage[]): 
 
 // ── The hand-off between the paywall and a step page (B, C) ────────────────
 // The paywall's `onPurchase` awaits `runUpsellStep`, which opens the step and
-// resolves with the user's choice once the step is GONE (its unmount, which
-// comes after the dismissal finishes), so Apple's sheet never opens under a
-// closing modal. A step that never mounts resolves 'close' after
-// STEP_MOUNT_MS, so the paywall is never left waiting. Nothing is bought
-// here or on the step: the paywall runs its own purchase for 'pro'.
+// resolves with the user's choice once the step's modal has LEFT THE SCREEN,
+// so Apple's sheet (or LeaguePass) never opens under a closing modal.
+//
+// The step's React unmount is NOT that moment. `goBack()` is a POP that
+// removes the route from the navigator state at once
+// (@react-navigation/routers/src/StackRouter.tsx 'GO_BACK' → 'POP');
+// NativeStackView renders only `state.routes`
+// (@react-navigation/native-stack/src/views/NativeStackView.native.tsx, the
+// `state.routes.concat(state.preloadedRoutes).map` in NativeStackView), so
+// the screen unmounts on that commit; react-native-screens then drops the
+// child (ios/RNSScreenStack.mm `unmountChildComponentView`) and animates
+// the native view out afterwards (`dismissViewControllerAnimated:` in
+// `setModalViewControllers`). So the unmount comes at the START of the
+// dismissal, and the choice is handed over STEP_DISMISS_MS later: the app's
+// convention for opening something after a modal closes
+// (PaywallScreen.verifyFirst and LeaguePassScreen's VerifySheet hand-off,
+// both 450 ms). `onChoice` hears the choice at the unmount, before the wait,
+// so the paywall can show its button busy through it.
+//
+// A step that never mounts resolves 'close' after STEP_MOUNT_MS, so the
+// paywall is never left waiting. Nothing is bought here or on the step: the
+// paywall runs its own purchase for 'pro'.
 
+/** The wait between the step's unmount and handing its choice over. */
+export const STEP_DISMISS_MS = 450;
 const STEP_MOUNT_MS = 2000;
-let _pending: { resolve: (c: UpsellChoice) => void; choice: UpsellChoice; mounted: boolean } | null = null;
+let _pending: {
+  resolve: (c: UpsellChoice) => void;
+  choice: UpsellChoice;
+  mounted: boolean;
+  onChoice?: (c: UpsellChoice) => void;
+} | null = null;
 
-export function runUpsellStep(open: () => void): Promise<UpsellChoice> {
+export function runUpsellStep(open: () => void, onChoice?: (c: UpsellChoice) => void): Promise<UpsellChoice> {
   if (_pending) _pending.resolve('close');
   return new Promise<UpsellChoice>((resolve) => {
-    const entry = { resolve, choice: 'close' as UpsellChoice, mounted: false };
+    const entry = { resolve, choice: 'close' as UpsellChoice, mounted: false, onChoice };
     _pending = entry;
     open();
     setTimeout(() => {
@@ -167,9 +191,16 @@ export function chooseUpsell(choice: UpsellChoice): void {
   if (_pending) _pending.choice = choice;
 }
 
-/** The step page is gone: hand the choice to the paywall. */
+/** The step page unmounted (the start of its dismissal): tell the paywall
+ *  the choice now, and hand it over once the modal has left the screen. */
 export function upsellStepGone(): void {
   const p = _pending;
   _pending = null;
-  if (p) p.resolve(p.choice);
+  if (!p) return;
+  try {
+    p.onChoice?.(p.choice);
+  } catch {
+    /* a listener error never strands the hand-off */
+  }
+  setTimeout(() => p.resolve(p.choice), STEP_DISMISS_MS);
 }

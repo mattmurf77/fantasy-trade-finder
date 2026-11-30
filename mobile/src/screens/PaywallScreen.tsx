@@ -409,6 +409,9 @@ export default function PaywallScreen({ navigation, route }: any) {
         const page = await claimFirst(userId, upsell.preOrder);
         if (page === 'who' || page === 'free') {
           upsellShown.current = true;
+          // The choice comes back once the step's modal has left the screen
+          // (state/leagueUpsell STEP_DISMISS_MS). A 'pro' choice shows this
+          // button as busy through that wait, so it never reads as a dead tap.
           const choice = await runUpsellStep(() => navigation.navigate('LeagueUpsell', {
             page,
             source,
@@ -417,7 +420,7 @@ export default function PaywallScreen({ navigation, route }: any) {
             planPeriod: selected.period,
             planPrice: selected.price,
             planFreeMonth: eligibleFor(selected.product.product_id),
-          }));
+          }), (c) => { if (c === 'pro') setBusy(true); });
           if (choice === 'league') {
             navigation.navigate('LeaguePass', { source: UPSELL_SOURCE[page] });
             return;
@@ -425,10 +428,14 @@ export default function PaywallScreen({ navigation, route }: any) {
           if (choice !== 'pro') return;
           // The session may have changed while the step was up.
           if (isUnverifiedSession()) {
+            setBusy(false);
             verifyFirst();
             return;
           }
           purchaseSource = UPSELL_SOURCE[page];
+          // Back to the purchase below, which sets busy again in this same
+          // tick (batched, no flicker); the no-package exit leaves it clear.
+          setBusy(false);
         }
       } finally {
         stepping.current = false;

@@ -111,13 +111,17 @@ export function threePlansOn(base: boolean, flags: UpsellFlags): boolean {
 
 /** The pre-purchase pages to try, in order, before the claim (C first, only
  *  when StoreKit confirmed the league free month, strictly `=== true`; then
- *  B). Empty when A is on, or nothing applies. */
+ *  B). Empty when A is on, when nothing applies, or when there is no league
+ *  price to show: then no page is claimed and the tap goes straight to the
+ *  purchase (a page opened without a price would close itself and swallow
+ *  the tap and the once-per-user claim). */
 export function prePurchaseOrder(
   base: boolean,
   flags: UpsellFlags,
   leagueFreeMonthConfirmed: boolean | null | undefined,
+  leaguePrice: string | null | undefined,
 ): Array<'free' | 'who'> {
-  if (!base || flags.plans === true) return [];
+  if (!base || flags.plans === true || !leaguePrice) return [];
   const out: Array<'free' | 'who'> = [];
   if (flags.free === true && leagueFreeMonthConfirmed === true) out.push('free');
   if (flags.who === true) out.push('who');

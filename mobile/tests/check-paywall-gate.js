@@ -1667,6 +1667,15 @@ check('9b. D9 [shape]: the purchase button and Restore check the session FIRST a
       `${name}: its FIRST statement must be the unverified check → verifyFirst; return`);
     const text = strip(body.getText(sf));
     assert(text.indexOf(sdkCall) > text.indexOf('verifyFirst();'), `${name}: ${sdkCall} precedes the check`);
+    if (name === 'onPurchase') {
+      // D-290: the league pass upsell step (B / C) sits after the unverified
+      // check and before Apple's sheet; after its choice (handed over once
+      // the step's modal has left the screen) the session is checked again.
+      const step = text.indexOf('await runUpsellStep(');
+      assert(step > text.indexOf('verifyFirst();') && step < text.indexOf(sdkCall), 'onPurchase: the upsell step between the verify check and Apple\'s sheet');
+      const recheck = text.indexOf('if (isUnverifiedSession()) {', step);
+      assert(recheck > step && recheck < text.indexOf(sdkCall), 'onPurchase: the session re-checked after the step, before Apple\'s sheet');
+    }
   }
   const vf = callbackBody(PAYWALL, 'verifyFirst');
   const route = strip(vf.body.getText(vf.sf));

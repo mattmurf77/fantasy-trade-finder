@@ -119,7 +119,7 @@ check('1b. precedence: A replaces the paywall and suppresses B, C and D; at the 
   eq(up.threePlansOn(true, on('plans')), true, 'A on');
   eq(up.threePlansOn(false, on('plans')), false, 'gate closed');
   eq(up.threePlansOn(true, on('who', 'free', 'after')), false, 'A off');
-  const order = (base, flags, conf) => JSON.stringify(up.prePurchaseOrder(base, flags, conf));
+  const order = (base, flags, conf, ...price) => JSON.stringify(up.prePurchaseOrder(base, flags, conf, price.length ? price[0] : 'LP'));
   eq(order(true, allOff, true), '[]', 'all flags off');
   eq(order(true, on('who'), true), '["who"]', 'B');
   eq(order(true, on('free'), true), '["free"]', 'C confirmed');
@@ -130,6 +130,9 @@ check('1b. precedence: A replaces the paywall and suppresses B, C and D; at the 
   eq(order(true, on('free', 'who'), true), '["free","who"]', 'C first, then B');
   eq(order(true, on('plans', 'free', 'who'), true), '[]', 'A on: no step');
   eq(order(false, on('free', 'who'), true), '[]', 'gate closed');
+  for (const price of [null, undefined, '']) {
+    eq(order(true, on('free', 'who'), true, price), '[]', `no league price (${JSON.stringify(price)}): no page offered or claimed, the tap goes straight to the purchase`);
+  }
   eq(up.afterStepAllowed(true, on('after'), false, '$X'), true, 'D');
   eq(up.afterStepAllowed(true, on('after', 'plans'), false, '$X'), false, 'A on: no D');
   eq(up.afterStepAllowed(true, on('after'), true, '$X'), false, 'an upsell page already showed this visit');
@@ -268,11 +271,14 @@ check('3a. [executed] once per user: claimed before it shows, true exactly once 
   eq(await s.claimUpsell('u5', 'after'), false, 'unreadable storage → not shown');
 });
 
-check('3b. [executed] the hand-off: the choice reaches the paywall only once the step is GONE; a close without a choice is "close"; a step that never mounts frees the paywall', async () => {
+check('3b. [executed] the hand-off: the paywall hears the choice at the step\'s unmount (onChoice) but receives it only STEP_DISMISS_MS later, once the modal has left the screen; a close without a choice is "close"; a step that never mounts frees the paywall', async () => {
   const s = loadState(makeStorage());
+  eq(s.STEP_DISMISS_MS, 450, 'the app\'s 450 ms convention');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   let opened = 0;
   let got = null;
-  let p = s.runUpsellStep(() => { opened += 1; });
+  const heard = [];
+  let p = s.runUpsellStep(() => { opened += 1; }, (c) => heard.push(c));
   p.then((c) => { got = c; });
   eq(opened, 1, 'opened once');
   s.upsellStepMounted();
@@ -280,22 +286,44 @@ check('3b. [executed] the hand-off: the choice reaches the paywall only once the
   await tick();
   eq(got, null, 'not before the step is gone');
   s.upsellStepGone();
-  await tick();
-  eq(got, 'pro', 'the choice');
+  eq(JSON.stringify(heard), '["pro"]', 'onChoice at the unmount (the paywall shows busy)');
+  await wait(400);
+  eq(got, null, 'not before the modal has left the screen (450 ms)');
+  await wait(100);
+  eq(got, 'pro', 'the choice, after the wait');
   got = null;
   p = s.runUpsellStep(() => {});
   p.then((c) => { got = c; });
   s.upsellStepMounted();
   s.upsellStepGone();
-  await tick();
-  eq(got, 'close', 'no choice → close');
+  await wait(500);
+  eq(got, 'close', 'no choice → close (after the wait too)');
+  got = null;
+  p = s.runUpsellStep(() => {}, () => { throw new Error('listener'); });
+  p.then((c) => { got = c; });
+  s.upsellStepMounted();
+  s.chooseUpsell('league');
+  s.upsellStepGone();
+  await wait(500);
+  eq(got, 'league', 'a throwing listener never strands the hand-off');
   got = null;
   p = s.runUpsellStep(() => {});
   p.then((c) => { got = c; });
-  await new Promise((r) => setTimeout(r, 2100));
+  await wait(2100);
   eq(got, 'close', 'never mounted → close after the wait');
   s.upsellStepGone();
-  s.chooseUpsell('league');
+});
+
+check('3d. [shape] the dismissal wait: one named constant (450, the PaywallScreen.verifyFirst / LeaguePassScreen precedent, cited), applied to every choice in upsellStepGone; the comment cites the installed sources showing the unmount comes at the start of the native dismissal', () => {
+  const raw = read('state/leagueUpsell.ts');
+  const s = strip(raw);
+  assert(/export const STEP_DISMISS_MS = 450;/.test(s), 'the constant');
+  assert(/setTimeout\(\(\) => p\.resolve\(p\.choice\), STEP_DISMISS_MS\);/.test(s), 'every choice waits');
+  assert(!/p\.resolve\(p\.choice\)(?!, STEP_DISMISS_MS)[^;]*;/.test(s.replace('setTimeout(() => p.resolve(p.choice), STEP_DISMISS_MS);', '')), 'no immediate resolve');
+  for (const cite of ['PaywallScreen.verifyFirst', 'LeaguePassScreen', 'StackRouter.tsx', 'NativeStackView.native.tsx', 'RNSScreenStack.mm', 'START of the']) {
+    assert(raw.includes(cite), `the comment cites ${cite}`);
+  }
+  assert(/setTimeout\(\(\) => void verifyThenReturn\(back\), 450\);/.test(strip(read('screens/PaywallScreen.tsx'))), 'the precedent still holds');
 });
 
 check('3c. [shape] no request with the flags off: both StoreKit reads are enabled only by the shared gate, which needs one of the four flags; the gate itself is utils/leagueUpsell', () => {
@@ -453,8 +481,14 @@ check('5a. [shape] FLAGS OFF = TODAY: the step code runs only when the pre-purch
   assert(/track\('paywall_purchase_initiated', \{ product_id: productId, source: purchaseSource \}\);/.test(s)
     && /track\('paywall_purchase_completed', \{ product_id: productId, source: purchaseSource \}\);/.test(s), 'the purchase source');
   assert(/let purchaseSource = source;/.test(s), 'the source is the paywall\'s unless a page led');
+  assert(/\}\), \(c\) => \{ if \(c === 'pro'\) setBusy\(true\); \}\);/.test(s), 'a pro choice shows the button busy from the step\'s unmount');
+  assert(/purchaseSource = UPSELL_SOURCE\[page\];\s*setBusy\(false\);\s*\}/.test(s), 'busy handed back to the purchase (set again in the same tick)');
+  assert(/if \(isUnverifiedSession\(\)\) \{\s*setBusy\(false\);\s*verifyFirst\(\);/.test(s), 'busy cleared before the verify route');
+  const blk = s.slice(s.indexOf('stepping.current = true;'), s.indexOf('stepping.current = false;'));
+  assert(blk.includes('await runUpsellStep('), 'stepping held through the step and its wait (the wait is inside runUpsellStep\'s promise)');
+  assert(s.indexOf('stepping.current = false;') > s.indexOf("purchaseSource = UPSELL_SOURCE[page];"), 'stepping released only after the wait has resolved');
   eq((s.match(/useQuery\(\{/g) || []).length, 3, 'the paywall\'s own three queries');
-  assert(/if \(choice === 'league'\) \{\s*navigation\.navigate\('LeaguePass', \{ source: UPSELL_SOURCE\[page\] \}\);\s*return;\s*\}\s*if \(choice !== 'pro'\) return;\s*if \(isUnverifiedSession\(\)\) \{\s*verifyFirst\(\);\s*return;\s*\}/.test(s),
+  assert(/if \(choice === 'league'\) \{\s*navigation\.navigate\('LeaguePass', \{ source: UPSELL_SOURCE\[page\] \}\);\s*return;\s*\}\s*if \(choice !== 'pro'\) return;\s*if \(isUnverifiedSession\(\)\) \{\s*setBusy\(false\);\s*verifyFirst\(\);\s*return;\s*\}/.test(s),
     'league → LeaguePass; close → nothing; pro → re-check the session, then this purchase');
 });
 
@@ -462,11 +496,11 @@ check('5b. [executed] FLAGS OFF: with every upsell flag off the shared gate is c
   for (const flags of [allOff]) {
     const base = false; // useLeagueUpsell: base = anyFlag && upsellBaseOpen(...)
     eq(up.threePlansOn(base, flags), false, 'A');
-    eq(up.prePurchaseOrder(base, flags, true).length, 0, 'B/C');
+    eq(up.prePurchaseOrder(base, flags, true, 'LP').length, 0, 'B/C');
     eq(up.afterStepAllowed(base, flags, false, 'LP'), false, 'D');
   }
   const s = strip(read('state/leagueUpsell.ts'));
-  assert(/threePlans: threePlansOn\(base, flags\)/.test(s) && /preOrder: prePurchaseOrder\(base, flags, row\.freeMonth\)/.test(s), 'the hook feeds the gate');
+  assert(/threePlans: threePlansOn\(base, flags\)/.test(s) && /preOrder: prePurchaseOrder\(base, flags, row\.freeMonth, row\.price\)/.test(s), 'the hook feeds the gate');
 });
 
 check('5c. [shape] the slot the offer trigger holds covers the upsell step; the Founder welcome\'s Back opens D only when `then` is set', () => {
