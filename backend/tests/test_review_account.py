@@ -43,6 +43,8 @@ SPARE = "spare.test9q4x"
 API = "https://api.sleeper.app/v1"
 LID = rw.LEAGUE_ID
 STATE_WEEK = 12
+CRON = "test-cron-secret-not-real"
+HANDLE = "redzonerally"
 
 
 # ── egress recorder ────────────────────────────────────────────────────────
@@ -76,6 +78,7 @@ def gate(monkeypatch):
     flags = {"dev.review_account", "auth.persistent_sessions", "auth.accounts"}
     monkeypatch.setattr(server, "is_enabled", lambda k: k in flags)
     monkeypatch.setenv(rw.ENV_VAR, NAME)
+    monkeypatch.setenv(rw.KEY_ENV, CRON)
     monkeypatch.setattr(rw, "_state_reader",
                         lambda: {"season": "2026", "season_type": "regular", "week": STATE_WEEK})
     monkeypatch.setattr(rw, "_state_cache", None)
@@ -146,7 +149,7 @@ def _enter(w, tok, uid):
 
 NOTHING = [
     (f"user/{NAME}", None), (f"user/{rw.manager_id(1)}", None),
-    (f"user/{rw.seat_id(NAME)}/leagues/nfl/2026", []),
+    ("user/9100000000000000042/leagues/nfl/2026", []),
     (f"league/{LID}", 404), (f"league/{LID}/rosters", 404), (f"league/{LID}/users", []),
     (f"league/{LID}/matchups/3", 404), (f"league/{LID}/traded_picks", []),
     (f"league/{LID}/drafts", []), (f"league/{LID}/transactions/1", []),
@@ -212,7 +215,8 @@ def test_full_path_is_served_locally_and_verified_at_sign_in(world):
     with world["engine"].connect() as conn:
         row = conn.execute(select(db.users_table).where(
             db.users_table.c.sleeper_user_id == uid)).mappings().one()
-        assert row["verified_via"] == rw.VERIFIED_VIA and row["username"] == NAME
+        # The users row carries the team's handle, never the sign-in name.
+        assert row["verified_via"] == rw.VERIFIED_VIA and row["username"] == HANDLE
         persisted = conn.execute(select(db.sessions_table.c.user_id)).scalars().all()
         assert persisted == [uid]
         members = conn.execute(select(db.league_members_table.c.user_id).where(
@@ -421,7 +425,26 @@ def test_name_rule(name, ok):
     assert rw.valid_name(name) is ok
 
 
-def test_ids_are_19_digits_below_int64_and_disjoint():
+def test_seat_id_is_keyed_by_the_server_secret(monkeypatch):
+    monkeypatch.setenv(rw.KEY_ENV, "key-one")
+    a = rw.seat_id(NAME)
+    monkeypatch.setenv(rw.KEY_ENV, "key-two")
+    b = rw.seat_id(NAME)
+    assert a != b and a.startswith("910") and b.startswith("910")
+    import hashlib
+    unkeyed = int(hashlib.sha256(NAME.encode()).hexdigest(), 16) % 10 ** 16
+    assert a != "910" + f"{unkeyed:016d}"          # not the public SHA-256 of the name
+    monkeypatch.delenv(rw.KEY_ENV)
+    assert rw.seat_id(NAME) is None
+
+
+def test_gate_is_closed_without_the_server_secret(gate, monkeypatch):
+    assert rw.enabled()
+    monkeypatch.delenv(rw.KEY_ENV)
+    assert not rw.enabled() and rw.seats() == []
+
+
+def test_ids_are_19_digits_below_int64_and_disjoint(gate):
     ids = [rw.seat_id(NAME), rw.seat_id(SPARE), rw.LEAGUE_ID] + [rw.manager_id(i) for i in range(1, 13)]
     assert all(len(i) == 19 and i.isdigit() and int(i) < 2 ** 63 and rw.is_review_id(i) for i in ids)
     assert len(set(ids)) == len(ids)
@@ -475,7 +498,7 @@ def test_grant_scripts_skip_review_ids(world, monkeypatch):
     assert by_key == {} and missing == [rw.seat_id(NAME)]
 
 
-def test_cohort_and_calibration_skip_review_ids():
+def test_cohort_and_calibration_skip_review_ids(gate):
     from backend import outlook_calibration as oc
     from backend import prepared_trade_cohort as ptc
     assert ptc._REVIEW_ID.match(rw.seat_id(NAME))
@@ -542,13 +565,12 @@ def test_daemon_and_crons_never_send_a_review_id(world, monkeypatch):
                            "market.trade_capture", "market.manager_profiles",
                            "trade.outcome_tracking", "league.projections",
                            "league.projections_provider_approved", "notif.digest"})
-    monkeypatch.delenv("CRON_SECRET", raising=False)
     body = _signin(world).get_json()
     uid, tok = body["user_id"], body["session_token"]
     assert _enter(world, tok, uid)[3].status_code == 200
     c = world["client"]
     for path in ("/api/cron/realtime-tick", "/api/cron/hourly-tick"):
-        c.post(path)
+        assert c.post(path, headers={"X-Cron-Secret": CRON}).status_code == 200
     now = datetime.now(timezone.utc)
     ran = []
     for step in server._daily_tick_steps():
@@ -559,3 +581,99 @@ def test_daemon_and_crons_never_send_a_review_id(world, monkeypatch):
             ran.append(step.key + "!")
     assert ran
     assert not world["egress"].naming_review()
+
+
+# ── round 2: only the NAME signs in, and the name is never served ──────────
+
+def _verified_by(world, typed):
+    r = world["client"].post("/api/extension/auth", json={"username": typed})
+    body = r.get_json() or {}
+    sess = server._get_session(body.get("session_token") or "")
+    return r.status_code, body, sess
+
+
+def test_seat_id_typed_as_username_is_not_found(world):
+    """The public league gives away the seat id (roster 1's owner). Typing it
+    as the username must give no session at all."""
+    rosters = world["client"].get(f"/api/sleeper/rosters/{LID}").get_json()
+    seat = next(r["owner_id"] for r in rosters if r["roster_id"] == 1)
+    assert seat == rw.seat_id(NAME)
+    status, body, sess = _verified_by(world, seat)
+    assert (status, body.get("error"), sess) == (404, "user_not_found", None)
+
+
+def test_manager_id_typed_as_username_is_not_found(world):
+    status, body, sess = _verified_by(world, rw.manager_id(3))
+    assert (status, body.get("error"), sess) == (404, "user_not_found", None)
+
+
+def test_old_rotated_seat_id_typed_as_username_is_not_found(world, monkeypatch):
+    old = rw.seat_id(NAME)
+    monkeypatch.setenv(rw.ENV_VAR, "rotated.name0001")
+    status, body, sess = _verified_by(world, old)
+    assert (status, sess) == (404, None)
+    # and the new name works, as a different seat
+    status, body, sess = _verified_by(world, "rotated.name0001")
+    assert status == 200 and sess["verified"] and body["user_id"] != old
+
+
+def test_sign_in_response_keeps_the_typed_name_but_the_session_does_not(world):
+    status, body, sess = _verified_by(world, NAME)
+    assert status == 200
+    assert body["username"] == NAME                    # the app saves this
+    assert sess["username"] == HANDLE                  # session + users row: the handle
+
+
+def test_link_sleeper_refusal_has_its_own_message(world):
+    world["flags"].add("auth.accounts")
+    with server._sessions_lock:
+        server._sessions["acct-tok"] = {"user_id": "acct_abc", "account_id": "abc",
+                                        "verified": True, "last_active": time.time()}
+    try:
+        r = world["client"].post("/api/account/link-sleeper", headers={"X-Session-Token": "acct-tok"},
+                                 json={"username": NAME})
+    finally:
+        with server._sessions_lock:
+            server._sessions.pop("acct-tok", None)
+    assert r.status_code == 403
+    assert r.get_json() == {"error": "review_account", "message":
+                            "This sample account can't be linked. Sign out and enter it on the first screen."}
+
+
+def test_no_sessionless_route_serves_the_sign_in_name(world, monkeypatch):
+    """Both seats signed in and in the league (so every DB row exists), then
+    every GET route with no session: the path-parameter routes with the league
+    id, seat ids, manager ids and handles, and every parameterless route with
+    those values as query parameters. The configured names appear in none."""
+    monkeypatch.setenv(rw.ENV_VAR, f"{NAME},{SPARE}")
+    for name in (NAME, SPARE):
+        body = _signin(world, name).get_json()
+        assert _enter(world, body["session_token"], body["user_id"])[3].status_code == 200
+    seats = [rw.seat_id(NAME), rw.seat_id(SPARE)]
+    values = {
+        "league_id": [LID],
+        "user_id": seats + [rw.manager_id(1), rw.manager_id(5)],
+        "username": seats + [HANDLE, "hailmarytuesday", rw.manager_id(5)],
+        "pos": ["RB"], "cta": ["sleeper"],
+    }
+    c = world["client"]
+    calls = 0
+    import itertools
+    for rule in server.app.url_map.iter_rules():
+        if "GET" not in rule.methods or rule.rule.startswith("/static"):
+            continue
+        args = sorted(rule.arguments)
+        if args and not set(args) <= set(values):
+            continue
+        combos = itertools.product(*[values[a] for a in args]) if args else [()]
+        for combo in combos:
+            path = rule.rule
+            for a, v in zip(args, combo):
+                path = path.replace(f"<path:{a}>", v).replace(f"<{a}>", v)
+            if not args:
+                path += f"?league_id={LID}&user_id={seats[0]}&username={HANDLE}"
+            r = c.get(path)
+            calls += 1
+            text = r.get_data(as_text=True)
+            assert NAME not in text and SPARE not in text, (path, r.status_code)
+    assert calls > 100
