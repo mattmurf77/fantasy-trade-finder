@@ -43,10 +43,11 @@ import { usePremiumImport } from './premiumImport';
 // `ftf.lastUsername`), the analytics and pick-recording queues, and every key
 // that already carries the user id (trade queue, outlook strip, paywall offer
 // marker, founder welcome, new-partner dismissals, the league pass covered
-// notice (`ftf_lp_covered_notice_<user>_<league>`), the platform credential
-// vault — bound to its user_id at read). The feedback notes stay too: their
-// inbox already hides notes /api/feedback/mine does not return for the
-// signed-in account.
+// notice (`ftf_lp_covered_notice_<user>_<league>`), the league pass upsell
+// pages' once-per-user marks (`ftf_lp_upsell_<page>_shown_<user>`, D-290), the
+// platform credential vault — bound to its user_id at read). The feedback
+// notes stay too: their inbox already hides notes /api/feedback/mine does
+// not return for the signed-in account.
 //
 // Never throws: a storage failure must not strand the user half signed out.
 

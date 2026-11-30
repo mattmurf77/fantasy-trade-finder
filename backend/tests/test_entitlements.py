@@ -76,6 +76,8 @@ def client(eng):
 MONETIZATION_FLAGS = [
     "monetize.entitlements", "monetize.paywall", "monetize.pro",
     "monetize.season_pass", "monetize.league_pass", "monetize.founder",
+    "monetize.lp_upsell_plans", "monetize.lp_upsell_who", "monetize.lp_upsell_free",
+    "monetize.lp_upsell_after",
     "monetize.affiliate",
     "monetize.ads_web", "monetize.ads_mobile",
     "growth.referral", "growth.group_unlock",
