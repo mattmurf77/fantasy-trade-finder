@@ -271,6 +271,7 @@ from . import ownership_copy as _ownership_copy   # I-2 send-time refusal copy
 from . import write_outcome as _write_outcome     # C10 send outcome-unknown kind
 from . import taste_service as _taste_service   # F5 (deck.taste_vectors)
 from . import test_profile as _tp               # onboarding test profile (dev.test_profile)
+from . import review_world as _rw              # App Review sign-in (dev.review_account)
 from . import founder_pages as _founder_pages_mod   # founders' review pages (founder.review_pages)
 from . import fairness_window as _fairness_window  # default "fair" threshold (trade.fairness_window_v2)
 from . import value_model as _value_model       # F6 (deck.value_model — dark)
@@ -634,6 +635,12 @@ def _sleeper_get(url: str, timeout: int = 15) -> dict | list:
     (a URLError) without touching the network; a 429 opens it. Fixture mode
     goes through the circuit too, so cassette 429s exercise the real path.
     """
+    if _rw.handles(url):
+        # Review account (backend/review_world.py): a review-world id or a
+        # configured sign-in name is answered here, gate open or closed, and
+        # FIRST — before the 429 circuit and observability, so the made-up
+        # league never reaches Sleeper and never reads as "Sleeper down".
+        return _rw.answer(url)
     if _tp_url_names_test_id(url):
         # Test-profile ids (backend/test_profile.py) are never real Sleeper
         # ids: a namespaced league or profile must not reach the network.
@@ -646,6 +653,8 @@ def _sleeper_get(url: str, timeout: int = 15) -> dict | list:
 def _sleeper_get_unguarded(url: str, timeout: int = 15) -> dict | list:
     """Fetch JSON from Sleeper API with full request/response logging."""
     global _SSL_CTX  # may be replaced on first SSL failure
+    if _rw.handles(url):              # belt and braces: a direct caller
+        return _rw.answer(url)
     if _SLEEPER_FIXTURES_DIR and not _SLEEPER_RECORD:
         # Fixture seam: serve canned JSON; a miss is a test bug, never a live call.
         from . import test_support as _ts
@@ -705,6 +714,17 @@ def _sleeper_get_unguarded(url: str, timeout: int = 15) -> dict | list:
         except Exception as e:
             log.error("← Sleeper unexpected error: %s", e)
             raise
+
+
+def _rw_nfl_state() -> dict:
+    """Sleeper's real NFL state (names no review id), for the review league's
+    live week. review_world caches it and falls back to the calendar."""
+    return _sleeper_get("https://api.sleeper.app/v1/state/nfl", timeout=10)
+
+
+# The lambda reads THIS module's is_enabled at call time, so a test that
+# patches server.is_enabled steers the review gate too.
+_rw.configure(flag_reader=lambda key: is_enabled(key), state_reader=_rw_nfl_state)
 
 
 # ---------------------------------------------------------------------------
@@ -2690,6 +2710,14 @@ def _restore_persisted_session(token: str) -> dict | None:
         is_test = _tp.is_test_profile_id(user_id)
         if is_test and not _tp.enabled_for(_tp.real_id_of(user_id), is_enabled):
             return None
+        if _rw.is_review_id(user_id) and not _rw.is_configured_seat(user_id):
+            # Review account switched off, or its name rotated: the durable
+            # row must never restore a verified session for the old id.
+            try:
+                delete_persisted_session(token)
+            except Exception:
+                pass
+            return None
         try:
             if _accts.is_account_user_id(user_id):
                 _, payload = _account_build_session(
@@ -2804,6 +2832,10 @@ def _get_session(token: str) -> dict | None:
             not token.startswith(_TP_TOKEN_PREFIX) or not _test_profile_session_allowed(sess)):
         _tp_drop_session(token, sess)      # review L2: no direct _sessions reader sees it again
         return None
+    if sess is not None and _rw.is_review_id(sess.get("user_id")) \
+            and not _rw.is_configured_seat(sess.get("user_id")):
+        _tp_drop_session(token, sess)      # review account off / name rotated: ends now
+        return None
     return sess
 
 
@@ -2832,6 +2864,18 @@ def _tp_evict_closed_sessions() -> int:
         dead = [(t, s) for t, s in _sessions.items()
                 if _tp.is_test_profile_id(s.get("user_id"))
                 and not _test_profile_session_allowed(s)]
+    for t, s in dead:
+        _tp_drop_session(t, s)
+    return len(dead)
+
+
+def _rw_evict_closed_sessions() -> int:
+    """Evict every in-memory review-account session whose seat is no longer
+    configured (flag off, name removed or rotated), like the test profile."""
+    with _sessions_lock:
+        dead = [(t, s) for t, s in _sessions.items()
+                if _rw.is_review_id(s.get("user_id"))
+                and not _rw.is_configured_seat(s.get("user_id"))]
     for t, s in dead:
         _tp_drop_session(t, s)
     return len(dead)
@@ -3348,6 +3392,10 @@ def _cleanup_loop() -> None:
             _tp_evict_closed_sessions()
         except Exception:
             log.exception("test-profile session sweep failed")
+        try:
+            _rw_evict_closed_sessions()
+        except Exception:
+            log.exception("review-account session sweep failed")
 
         try:
             _prune_deleted_partner_ids()
@@ -35494,6 +35542,37 @@ def _extension_build_session(user_id: str, username: str,
     return token, payload
 
 
+def _rw_stamp_verified(token: str, payload: dict) -> None:
+    """Verify a freshly minted review-seat session (extension_auth only).
+
+    A NEW session (fresh token, so no pre-verify notes can attach), hence
+    `payload[...]` like the other minting sites. Same contract otherwise:
+    the session was built eagerly (no `_history_pending`, so no hydrate is
+    needed), the users row exists
+    before the marker is written (mark_user_verified clears a deletion's
+    profile suppression on the FIRST verification of a row), and the session
+    is persisted at once. Only `_rw.is_configured_seat` ids reach here, never
+    a league manager id. `verified_via` is "review": not a Sleeper proof, and
+    outside prepared_trade_cohort.VERIFIED on purpose."""
+    user_id = payload["user_id"]
+    if not _rw.is_configured_seat(user_id):      # defensive: the caller checked
+        return
+    payload["verified"] = True
+    payload["verified_via"] = _rw.VERIFIED_VIA
+    try:
+        from . import accounts as _accounts
+        if not user_exists(user_id):
+            upsert_user(sleeper_user_id=user_id, username=payload.get("username") or "",
+                        display_name=payload.get("display_name") or "")
+        _accounts.mark_user_verified(user_id, _rw.VERIFIED_VIA)
+    except Exception:
+        log.exception("review account: verified marker not persisted "
+                      "(session still verified in memory)")
+    payload["_persisted_at"] = 0
+    _persist_session_if_eligible(token, payload)
+    log.info("review account: seat signed in (verified)")
+
+
 @app.route("/api/extension/auth", methods=["POST"])
 def extension_auth():
     """
@@ -35583,18 +35662,24 @@ def extension_auth():
 
     # Mint session immediately. Unverified, so history waits for the verify
     # (R28.17: loading it here made the response time reveal whether this
-    # username has FTF history).
+    # username has FTF history). The one exception is a configured App
+    # Review seat (backend/review_world.py, gate open): its name IS the
+    # proof, so it is built eagerly and verified here, at sign-in, because
+    # session/init refuses an unverified session (session_input, 403).
+    review_seat = _rw.is_configured_seat(user_id)
     try:
         token, payload = _extension_build_session(
             user_id=user_id,
             username=username,
             display_name=display_name,
             avatar=avatar,
-            load_history=False,
+            load_history=review_seat,
         )
     except Exception as e:
         log.exception("extension_auth: session build failed")
         return jsonify({"error": "session_build_failed", "message": str(e)}), 500
+    if review_seat:
+        _rw_stamp_verified(token, payload)
 
     # Tracking plan v2 §S1 — stitch pre-auth device events to this user.
     _link_device_identity(sleeper_user_id=user_id)
@@ -37047,6 +37132,10 @@ def feature_flags_reload_route():
         _tp_evict_closed_sessions()  # a flag turned off ends test-profile sessions now
     except Exception:
         log.exception("test-profile session sweep failed")   # never fails the reload
+    try:
+        _rw_evict_closed_sessions()  # ...and review-account sessions
+    except Exception:
+        log.exception("review-account session sweep failed")
     return jsonify({"ok": True, "flags": flags})
 
 
@@ -38572,6 +38661,12 @@ def _account_build_session(user_id: str, display_name: str,
     return token, payload
 
 
+def _rw_provider_refusal():
+    return jsonify({"error": "review_account",
+                    "message": "This sample account can't be linked to Apple. "
+                               "Sign out to use Sign in with Apple."}), 403
+
+
 def _provider_auth_response(provider: str, claims: dict):
     """Shared find-or-create + bind + verify flow for /api/auth/<provider>.
 
@@ -38591,6 +38686,11 @@ def _provider_auth_response(provider: str, claims: dict):
     sub = claims.get("sub")
     if not sub:
         return jsonify({"error": "invalid_token", "reason": "missing_sub"}), 401
+    # App Review account (backend/review_world.py): it is never bound to a
+    # provider identity. Refused before an accounts row is created.
+    _live = _account_session()
+    if _live is not None and _rw.is_review_id(_live.get("user_id")):
+        return _rw_provider_refusal()
     _hold_request_user_data(_accounts.identity_work_key(provider, sub))
     acct = _accounts.find_or_create_account(
         provider, sub, _accounts.hash_email(claims.get("email")),
@@ -38696,6 +38796,9 @@ def _provider_auth_response(provider: str, claims: dict):
                 request.headers.get("X-Session-Token", ""), sess)
             _link_device_identity(sleeper_user_id=bind["sleeper_user_id"],
                                   account_id=acct["account_id"])
+    elif bound_uid and _rw.is_review_id(bound_uid):
+        # Never restore a review-world id through a provider identity.
+        return _rw_provider_refusal()
     elif bound_uid:
         # Device-loss restore: no session, but this identity already anchors
         # a Sleeper-keyed user. Mint a user-scoped session (same shape the
@@ -38903,6 +39006,8 @@ def link_sleeper_source():
         return jsonify({"error": "user_not_found",
                         "message": f"Sleeper user @{username} not found."}), 404
     sleeper_uid = str(user_data["user_id"])
+    if _rw.is_review_id(sleeper_uid):
+        return _rw_provider_refusal()
     display_name = user_data.get("display_name") or username
     avatar = user_data.get("avatar")
 
