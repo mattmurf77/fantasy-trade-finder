@@ -218,7 +218,9 @@ export function openOfferTrigger(
     // one-time welcome; the slot stays held until that is gone too.
     const onPaywall = () => {
       const name = nav.getCurrentRoute()?.name;
-      return name === 'Paywall' || name === 'FounderWelcome';
+      // D-290: the league pass upsell steps (B / C over the paywall, D in
+      // its place) are still the paywall's moment.
+      return name === 'Paywall' || name === 'FounderWelcome' || name === 'LeagueUpsell';
     };
     let sawPaywall = onPaywall();
     let done = false;

@@ -1714,8 +1714,11 @@ check('9c. D10 [executed]: the welcome only inside the club window (server open 
 check('9d. D10 / design §4.1 [shape + executed]: only a SUCCESSFUL purchase opens it (never Restore), replacing the paywall; the §9.5 keys verbatim, the ram\'s `celebrate`, one Primary (founder-welcome-back), a Reduce-Motion-static stagger, title focus; no confetti or countdown; the trigger\'s slot is held through it', async () => {
   const pb = callbackBody(PAYWALL, 'onPurchase');
   const buy = strip(pb.body.getText(pb.sf));
-  const at = buy.search(/if \(clubWindowOpen\(config\?\.club, Date\.now\(\)\) && \(await claimFounderWelcome\(userId\)\)\) \{\s*navigation\.replace\('FounderWelcome', \{\s*period: selected\.period,\s*since: activeProFrom\(result\.customerInfo\)\?\.since \?\? new Date\(\)\.toISOString\(\),\s*\}\);\s*return;\s*\}\s*dismiss\(\);/);
-  assert(at > -1, 'the window check + the once claim → replace with FounderWelcome, else close');
+  // D-290: the welcome may carry league pass upsell page D as `then` (its
+  // Back opens D), and with D due and no welcome, D replaces the paywall;
+  // with the upsell flags off `after` is null and this is today's path.
+  const at = buy.search(/if \(clubWindowOpen\(config\?\.club, Date\.now\(\)\) && \(await claimFounderWelcome\(userId\)\)\) \{\s*navigation\.replace\('FounderWelcome', \{\s*period: selected\.period,\s*since: activeProFrom\(result\.customerInfo\)\?\.since \?\? new Date\(\)\.toISOString\(\),\s*\.\.\.\(after \? \{ then: after \} : \{\}\),\s*\}\);\s*return;\s*\}\s*if \(after\) \{\s*navigation\.replace\('LeagueUpsell', after\);\s*return;\s*\}\s*dismiss\(\);/);
+  assert(at > -1, 'the window check + the once claim → replace with FounderWelcome (D as `then` when due), else D when due, else close');
   assert(at > buy.indexOf("track('paywall_purchase_completed'") && at > buy.indexOf('await purchasePackage('), 'only after Apple\'s sheet succeeded');
   const rb = callbackBody(PAYWALL, 'onRestore');
   assert(!/FounderWelcome|clubWindowOpen|claimFounderWelcome/.test(strip(rb.body.getText(rb.sf))), 'a Restore never welcomes');
@@ -2591,6 +2594,20 @@ function mountPaywall({ state, rcId, ready = false, ctl = { rcId, ready }, plan 
     // League pass (D-281): the R26 line and the R30 entry are child
     // components (self-gated on monetize.league_pass), inert here.
     '../components/LeaguePassRows': { LeaguePassOtherLeagueLine: 'LeaguePassOtherLeagueLine', LeaguePassPaywallEntry: 'LeaguePassPaywallEntry' },
+    // League pass upsell (D-290): the four flags OFF (the shared gate
+    // closed), so these cases run today's paywall exactly; the real pure
+    // module. tests/check-league-upsell.js covers the flags-on paths.
+    '../state/leagueUpsell': {
+      useLeagueUpsell: () => ({
+        base: false, flags: { plans: false, who: false, free: false, after: false }, threePlans: false,
+        preOrder: [], league: { productId: null, price: null, freeMonth: false },
+      }),
+      claimFirst: async () => { throw new Error('claimFirst with the upsell flags off'); },
+      claimUpsell: async () => { throw new Error('claimUpsell with the upsell flags off'); },
+      runUpsellStep: () => { throw new Error('runUpsellStep with the upsell flags off'); },
+    },
+    '../utils/leagueUpsell': load('utils/leagueUpsell.ts', {}),
+    '../components/PaywallThreePlans': { __esModule: true, default: 'PaywallThreePlans' },
     '../api/events': { track: (name, props) => { events.push([name, props]); } },
     '../copy/monetization': copy,
   };

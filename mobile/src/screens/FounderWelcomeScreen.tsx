@@ -27,6 +27,8 @@ import { FOUNDER_TAG, MON, clubSince, welcomeBody, type PlanPeriod } from '../co
 //     there is no welcome: the user goes straight back to the same card.
 // PaywallScreen replaces itself with this screen, so Back (`mon.club.back`)
 // returns to where the paywall was opened: the same card.
+// With page D of the league pass upsell due (D-290), Back opens D instead,
+// which also returns to the same card.
 //
 // Layout (design §4.1): an ink-0 full-screen column. The ram's `celebrate`
 // pose in its own ink-1 box (hairline, radius 8), the FounderTag, the title
@@ -111,8 +113,13 @@ export default function FounderWelcomeScreen({ navigation, route }: any) {
     return () => clearTimeout(t);
   }, []);
 
+  // League pass upsell page D (flag `monetize.lp_upsell_after`, D-290): when
+  // the paywall claimed it, `then` carries its params and Back replaces this
+  // welcome with it; otherwise Back returns to the same card, as always.
+  const then = route?.params?.then;
   const back = () => {
-    if (navigation?.canGoBack?.()) navigation.goBack();
+    if (then) navigation.replace('LeagueUpsell', then);
+    else if (navigation?.canGoBack?.()) navigation.goBack();
     else navigation?.navigate?.('Main');
   };
 
