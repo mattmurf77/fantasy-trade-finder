@@ -4,9 +4,16 @@ The App Review sign-in. A reviewer types a sign-in name into the app's normal "S
 
 Code: `backend/review_world.py`. Scope: [scope.md](scope.md).
 
+**The repository is public.** Nothing secret lives in it.
+- The league, its id and its managers are public, and the league's rosters and users can be read without a session.
+- The sign-in name lives only on Render (`REVIEW_ACCOUNT_NAMES`) and in App Store Connect.
+- The seats' ids are public (roster owners), but they are keyed by the server secret `CRON_SECRET`, so they can't be traced back to the name.
+- Typing a seat id or a manager id as the username is "not found". Only the typed name signs in.
+- The name is never served: the seat shows its team's handle (`redzonerally` / `hailmarytuesday`) everywhere a third party can read it. Only the sign-in response echoes it back to the device that typed it.
+
 ## Switch on
 
-Both keys are needed. With either missing, the feature is off.
+Both keys are needed, and `CRON_SECRET` must be set (production already requires it). With any of them missing, the feature is off.
 
 1. **Generate a name** with a random part. It is effectively the account's password: anyone who types it gets the session.
 
@@ -33,7 +40,7 @@ Both keys are needed. With either missing, the feature is off.
 - **Password:** none. If the form insists, write "none (no password: type the user name in the Sleeper username field)".
 - **Notes** (suggested):
 
-  > Tap "Sleeper username", type the user name above, and continue. It opens a sample 12-team league served by our server; no Sleeper account is needed. Subscriptions can be bought with your sandbox Apple ID. Sending a trade to Sleeper needs a real Sleeper login, so the sample account can't send; that step shows Sleeper's sign-in. To try Sign in with Apple, sign out first (the sample account can't be linked to Apple).
+  > Tap "Sleeper username", type the user name above, and continue. It opens a sample 12-team league served by our server; no Sleeper account is needed. To see the subscriptions (buy with your sandbox Apple ID): Settings › See plans; or Acquire › Find a Trade, then "Send in Sleeper" on any card; or, after the first deck, "Adjust your search", change one setting, Done. To try Sign in with Apple, sign out first (the sample account can't be linked to Apple).
 
 ## Switch off
 
@@ -42,7 +49,9 @@ Both keys are needed. With either missing, the feature is off.
 - Durable session rows are refused and deleted.
 - With the gate off, every review-world URL is still answered locally with Sleeper's own "not found" shapes, so these ids never reach Sleeper in either state.
 
-## Rotate a name
+## Rotate a name (or the secret)
+
+Changing `CRON_SECRET` also changes every seat id: it has the same effect as rotating the names.
 
 Replace the value in `REVIEW_ACCOUNT_NAMES`.
 - The new name gets a new seat id: never entitled, with an empty board.
@@ -66,8 +75,9 @@ The first Home forecast for a new seat is made at once: the 15-minute realtime t
 
 ## Known limits
 
-- **Send:** the seat has no Sleeper credential. Send answers `sleeper_not_linked` and the app offers Sleeper's login, which the reviewer can't complete. Nothing is ever sent.
-- **League-mates:** the eleven other managers never joined the app. There are no likes or matches, League summary shows none joined, and the first deck can be small.
-- **Apple:** Sign in with Apple and the "save your rankings" prompt can't link the review account. The prompt doesn't appear on its own, because the account is already verified. Linking from Settings returns "This sample account can't be linked to Apple. Sign out to use Sign in with Apple."
+- **Send:** for a subscriber, the seat has no Sleeper credential. Send answers `sleeper_not_linked` and the app offers Sleeper's login, which the reviewer can't complete. Nothing is ever sent. Before buying, Send opens the offer.
+- **League-mates:** the eleven other managers never joined the app. There are no likes or matches, and League summary shows none joined.
+- **The offer:** the free preview is the first page of the *first* deck. The first deck for a new seat was 8 cards locally, so it ends on "You've seen every trade for now" and not on the offer. The offer opens when the reviewer asks for a **new** deck ("Adjust your search", change one thing, Done: a new search answers 402 `preview_used`), taps **Send in Sleeper** on any card, or goes to **Settings › See plans**. With `monetize.league_pass` on, See plans also offers the league pass for Gridiron Dynasty League.
+- **Apple:** Sign in with Apple and the "save your rankings" prompt can't link the review account. The prompt doesn't appear on its own, because the account is already verified. Linking from Settings returns "This sample account can't be linked to Apple. Sign out to use Sign in with Apple." Linking the name to an Apple-first account (Settings › link a Sleeper username) returns "This sample account can't be linked. Sign out and enter it on the first screen."
 - **Shared state:** two reviewers on the same name share one account. Deleting it signs out both. The next sign-in starts fresh.
 - **Lifetime Pro:** the grant scripts skip review ids, so a seat never gets lifetime Pro.

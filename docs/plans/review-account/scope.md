@@ -5,6 +5,8 @@
 **Builder:** review-account worktree, branch `feat/review-account`
 **Operator sign-off on waivers:** analytics waiver below; no other waivers
 
+**The repository is public**, so nothing secret may live in it. The sign-in name lives only on Render (`REVIEW_ACCOUNT_NAMES`) and in App Store Connect. Seat ids are HMAC-SHA256 values keyed by `CRON_SECRET`. A review id typed as the username is "not found". The name is never served to a third party: the seat shows its team's handle.
+
 Server-only. App Review types a configured name into the app's existing "Sleeper username" field and lands, verified, in a made-up 12-team superflex TE-premium dynasty league ("Gridiron Dynasty League", the screenshots' league) that our server serves. The shipped app (1.22.0 build 203) is unchanged. Module: `backend/review_world.py`; data: `backend/review_world_data/world.json`. Operating it: [runbook.md](runbook.md).
 
 ## 1. Analytics scope
