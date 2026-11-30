@@ -79,6 +79,10 @@ def fetch_week_transactions(
     if str(league_id).startswith("qa_tp:"):   # onboarding test profile: never reach Sleeper by a namespaced id
         raise ValueError("test-profile league id")
     url = f"{SLEEPER_API_BASE}/league/{league_id}/transactions/{week}"
+    from . import review_world as _rw
+    if _rw.handles(url):      # review account: answered locally, never Sleeper
+        payload = _rw.answer(url)
+        return payload if isinstance(payload, list) else []
     request = urllib.request.Request(url)
     for k, v in _HEADERS.items():
         request.add_header(k, v)

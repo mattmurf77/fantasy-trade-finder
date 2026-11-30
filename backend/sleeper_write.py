@@ -351,6 +351,11 @@ def _post_graphql_data(op: str, token: str, body: dict, *, _opener=None):
         raise SleeperAuthError("no Sleeper token available")
 
     data = json.dumps(body).encode("utf-8")
+    from . import review_world as _rw
+    if _rw.text_names_review(data):
+        # Review account: a made-up league or manager is never sent to Sleeper.
+        raise SleeperWriteError("review account: nothing is sent to Sleeper",
+                                kind="error")
     request = urllib.request.Request(SLEEPER_GRAPHQL_URL, data=data, method="POST")
     request.add_header("content-type", "application/json")
     request.add_header("x-sleeper-graphql-op", op)
@@ -578,6 +583,11 @@ def _post_graphql_write(op: str, token: str, body: dict, *, timeout: int, _opene
     if not token:
         raise SleeperAuthError("no Sleeper token available")
     data = json.dumps(body).encode("utf-8")
+    from . import review_world as _rw
+    if _rw.text_names_review(data):
+        # Review account: a made-up league or manager is never sent to Sleeper.
+        raise SleeperWriteError("review account: nothing is sent to Sleeper",
+                                kind="error")
     request = urllib.request.Request(SLEEPER_GRAPHQL_URL, data=data, method="POST")
     request.add_header("content-type", "application/json")
     request.add_header("x-sleeper-graphql-op", op)

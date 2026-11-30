@@ -300,14 +300,18 @@ def fetch_league_roster_map(
     if str(league_id).startswith("qa_tp:"):   # onboarding test profile: never reach Sleeper by a namespaced id
         raise ValueError("test-profile league id")
     url = f"{SLEEPER_API_BASE}/league/{league_id}/rosters"
-    request = urllib.request.Request(url)
-    for k, v in _HEADERS.items():
-        request.add_header(k, v)
-    opener = _opener or urllib.request.urlopen
-    from . import sleeper_http as _sleeper_http   # S0 — the shared 429 circuit
-    with _sleeper_http.guard(league_id):
-        with opener(request, timeout=timeout) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+    from . import review_world as _rw
+    if _rw.handles(url):      # review account: answered locally, never Sleeper
+        payload = _rw.answer(url)
+    else:
+        request = urllib.request.Request(url)
+        for k, v in _HEADERS.items():
+            request.add_header(k, v)
+        opener = _opener or urllib.request.urlopen
+        from . import sleeper_http as _sleeper_http   # S0 — the shared 429 circuit
+        with _sleeper_http.guard(league_id):
+            with opener(request, timeout=timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
     out: dict[str, str] = {}
     for r in payload if isinstance(payload, list) else []:
         rid, owner = r.get("roster_id"), r.get("owner_id")

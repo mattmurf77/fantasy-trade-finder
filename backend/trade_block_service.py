@@ -70,6 +70,9 @@ def fetch_league_players(league_id: str, *, _opener=None, timeout: int = 15) -> 
     """
     if str(league_id).startswith("qa_tp:"):   # onboarding test profile: never reach Sleeper by a namespaced id
         raise ValueError("test-profile league id")
+    from . import review_world as _rw
+    if _rw.is_review_id(league_id):   # review account: nobody's block, no GraphQL
+        return []
     op = "league_players"
     query = (
         'query %s { league_players(league_id: "%s") { player_id settings } }'
@@ -104,6 +107,11 @@ def _fetch_rosters(league_id: str, *, _opener=None, timeout: int = 15) -> list[d
     """Fetch v1 rosters (roster_id → owner_id + players) for validation."""
     if str(league_id).startswith("qa_tp:"):   # onboarding test profile: never reach Sleeper by a namespaced id
         raise ValueError("test-profile league id")
+    from . import review_world as _rw
+    _url = f"{SLEEPER_API_BASE}/league/{league_id}/rosters"
+    if _rw.handles(_url):            # review account: answered locally
+        rows = _rw.answer(_url)
+        return rows if isinstance(rows, list) else []
     request = urllib.request.Request(
         f"{SLEEPER_API_BASE}/league/{league_id}/rosters",
         headers={"User-Agent": "FTF/1.0"},
