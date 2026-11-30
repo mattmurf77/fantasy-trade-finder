@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import insert, select, update, or_, tuple_
 
 from .. import database as db
+from .. import review_world as _rw
 from ..feature_flags import is_enabled
 from ..win_now_store import _lock_live_user, utc_now
 from . import store
@@ -55,6 +56,9 @@ def register(user_id, league_id, league_user_id, season, *, expected_user_create
         return
     if not str(league_id).isdigit():
         return
+    review = _rw.is_review_id(user_id)
+    if review and not _rw.is_configured_seat(user_id):
+        return                       # App Review account switched off / rotated
     t = db.league_projection_targets_table
     key = uuid.uuid4().hex
     with db.engine.begin() as conn:
@@ -68,7 +72,10 @@ def register(user_id, league_id, league_user_id, season, *, expected_user_create
             conn.execute(update(t).where(t.c.target_id == old["target_id"]).values(league_user_id=str(league_user_id), season=int(season)))
         else:
             conn.execute(insert(t).values(target_id=key, user_id=str(user_id), league_id=str(league_id), league_user_id=str(league_user_id),
-                                          season=int(season), created_at=utc_now(), next_due_at=next_weekly_slot()))
+                                          season=int(season), created_at=utc_now(),
+                                          # App Review seat: due at once, so the
+                                          # first forecast lands on the next tick.
+                                          next_due_at=utc_now() if review else next_weekly_slot()))
 
 
 def _expire_other_model_baselines(now):
@@ -282,6 +289,9 @@ def dispatch(fetch_json, *, initial=False, limit=None, user_id=None, league_id=N
         eligibility.append(tuple_(t.c.user_id, t.c.league_id).in_(own_pairs))
     if user_id is not None:
         eligibility.extend([t.c.user_id == user_id, t.c.league_id == league_id])
+    # App Review account: only a currently configured seat is ever captured.
+    eligibility.append(or_(~t.c.user_id.like(_rw.SQL_LIKE),
+                           t.c.user_id.in_([sid for _, _, sid in _rw.seats()] or [""])))
     with db.engine.connect() as conn:
         due = conn.execute(select(t).where(*eligibility, or_(t.c.lease_until.is_(None), t.c.lease_until <= now.isoformat()))
                            .order_by(t.c.next_due_at, t.c.created_at).limit(dispatch_limit)).mappings().all()

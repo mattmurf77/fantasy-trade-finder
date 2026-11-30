@@ -40,6 +40,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import bindparam, text
 
 from . import database as db
+from .review_world import SQL_LIKE as _REVIEW_LIKE, is_review_id as _is_review_id
 from .analytics_taxonomy import ALLOWED_CLIENT_EVENTS, SERVER_FIRED_EVENTS
 
 # ---------------------------------------------------------------------------
@@ -588,6 +589,8 @@ def device_exclusion(alias="ue", id_col=None, include_demo=False,
         parts.append(f"{idc} NOT LIKE 'test\\_user\\_fp\\_%' ESCAPE '\\'")
         # Synthetic QA stage-users (backend/test_users.py) — never cohort data.
         parts.append(f"{idc} NOT LIKE 'qa\\_%' ESCAPE '\\'")
+        # App Review account (backend/review_world.py): its 19-digit `91…` ids.
+        parts.append(f"{idc} NOT LIKE '%s'" % _REVIEW_LIKE)
         # NULL-safe windowed demo-session exclusion (server rows have NULL
         # session_id → NOT EXISTS is true for them, correctly kept).
         parts.append(
@@ -778,7 +781,7 @@ def _event_count(conn, start_day, end_day, events):
         "SELECT COUNT(*) FROM user_events WHERE event_type IN :ev "
         "AND substr(occurred_at,1,10) >= :s AND substr(occurred_at,1,10) <= :e "
         "AND user_id NOT LIKE 'device:%' "
-        "AND user_id NOT LIKE 'qa\\_%' ESCAPE '\\'"
+        "AND user_id NOT LIKE 'qa\\_%' ESCAPE '\\' AND user_id NOT LIKE '91_________________'"
     ).bindparams(bindparam("ev", expanding=True))
     return conn.execute(q, {"ev": list(events), "s": start_day, "e": end_day}).scalar() or 0
 
@@ -932,7 +935,7 @@ def report_engagement(conn, start_day, end_day, include_demo, row_cap, **_):
         "SELECT current_streak AS s, COUNT(*) AS n FROM users "
         "WHERE current_streak IS NOT NULL AND current_streak > 0 "
         "AND sleeper_user_id NOT LIKE 'demo\\_%' ESCAPE '\\' "
-        "AND sleeper_user_id NOT LIKE 'qa\\_%' ESCAPE '\\' "
+        "AND sleeper_user_id NOT LIKE 'qa\\_%' ESCAPE '\\' AND sleeper_user_id NOT LIKE '91_________________' "
         "GROUP BY current_streak ORDER BY current_streak LIMIT :cap"
     ), {"cap": row_cap}).mappings().all()
     streak_dist = {int(r["s"]): int(r["n"]) for r in streak_rows}
@@ -1004,7 +1007,7 @@ def report_adoption(conn, start_day, end_day, include_demo, row_cap, **_):
             "SELECT COUNT(*) FROM user_events ue WHERE ue.event_type IN :vev "
             "AND substr(ue.occurred_at,1,10) >= :s AND substr(ue.occurred_at,1,10) <= :e "
             "AND ue.user_id NOT LIKE 'device:%' "
-            "AND ue.user_id NOT LIKE 'qa\\_%' ESCAPE '\\'"
+            "AND ue.user_id NOT LIKE 'qa\\_%' ESCAPE '\\' AND ue.user_id NOT LIKE '91_________________'"
         ).bindparams(bindparam("vev", expanding=True)),
             {"vev": list(evs), "s": start_day, "e": end_day}).scalar() or 0
         n = len(users)
@@ -1169,13 +1172,13 @@ def report_churn(conn, start_day, end_day, include_demo, row_cap, **_):
         "AND substr(last_active_at,1,10) < :cutoff "
         "AND sleeper_user_id NOT LIKE 'device:%' "
         "AND sleeper_user_id NOT LIKE 'demo\\_%' ESCAPE '\\' "
-        "AND sleeper_user_id NOT LIKE 'qa\\_%' ESCAPE '\\' "
+        "AND sleeper_user_id NOT LIKE 'qa\\_%' ESCAPE '\\' AND sleeper_user_id NOT LIKE '91_________________' "
         "ORDER BY last_active_at DESC LIMIT :cap"
     ), {"cutoff": cutoff, "cap": row_cap}).mappings().all()
     active_total = conn.execute(text(
         "SELECT COUNT(*) FROM users WHERE last_active_at IS NOT NULL "
         "AND sleeper_user_id NOT LIKE 'demo\\_%' ESCAPE '\\' "
-        "AND sleeper_user_id NOT LIKE 'qa\\_%' ESCAPE '\\'"
+        "AND sleeper_user_id NOT LIKE 'qa\\_%' ESCAPE '\\' AND sleeper_user_id NOT LIKE '91_________________'"
     )).scalar() or 0
     rows = [{"user_id": r["uid"], "last_active_at": r["last_active_at"],
              "last_rank_at": r["last_rank_at"],
@@ -1204,7 +1207,7 @@ def report_releases(conn, start_day, end_day, include_demo, row_cap, **_):
         "WHERE app_version IS NOT NULL AND event_type NOT IN :non_intent "
         "AND substr(occurred_at,1,10) >= :s AND substr(occurred_at,1,10) <= :e "
         "AND user_id NOT LIKE 'device:%' AND user_id NOT LIKE 'demo\\_%' ESCAPE '\\' "
-        "AND user_id NOT LIKE 'qa\\_%' ESCAPE '\\' "
+        "AND user_id NOT LIKE 'qa\\_%' ESCAPE '\\' AND user_id NOT LIKE '91_________________' "
         "LIMIT :cap"
     ).bindparams(bindparam("non_intent", expanding=True)),
         {"non_intent": sorted(NON_INTENT_EVENTS), "s": start_day, "e": end_day,
@@ -1528,7 +1531,8 @@ def evaluate_segment(conn, definition, start_day, end_day, include_demo, row_cap
         if not include_demo:
             known = {u for u in known if u and not u.startswith("demo_")
                      and not u.startswith("test_user_fp_")
-                     and not u.startswith("qa_")}
+                     and not u.startswith("qa_")
+                     and not _is_review_id(u)}
         base |= known
     except Exception:
         pass
@@ -1751,7 +1755,8 @@ def report_rankquality(conn, start_day, end_day, include_demo, row_cap, **_):
 
     rows = []
     for uid, urows in by_user.items():
-        if not include_demo and uid.startswith(("demo_", "device:", "qa_")):
+        if not include_demo and (uid.startswith(("demo_", "device:", "qa_"))
+                                 or _is_review_id(uid)):
             continue
         pairs, deltas, own_d, other_d = [], [], [], []
         for r in urows:

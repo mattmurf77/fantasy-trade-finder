@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 
 import grant_lifetime_pro_existing_users as base  # same directory: scripts/
@@ -52,6 +53,9 @@ from backend import database as db, entitlements  # noqa: E402  (base put REPO o
 
 Refused = base.Refused
 ACCT = base.ACCT
+
+
+_REVIEW_ID = re.compile(r"^91\d{17}$")   # backend/review_world.py ID_RE
 
 
 def resolve(idents) -> tuple[dict, dict, list]:
@@ -67,7 +71,8 @@ def resolve(idents) -> tuple[dict, dict, list]:
     missing: list[str] = []
     for ident in idents:
         user_id, account_id = entitlements.resolve_user(ident)
-        if user_id is None:
+        if user_id is None or _REVIEW_ID.match(str(user_id)):
+            # Not found, or the App Review account (never granted Pro).
             missing.append(ident)
             continue
         if account_id:

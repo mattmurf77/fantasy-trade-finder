@@ -80,6 +80,7 @@ engine   = create_engine(DATABASE_URL, echo=False, future=True,
 metadata = MetaData()
 
 from . import test_profile as _tp   # onboarding test profile: storage re-key + outbound chokepoint
+from . import review_world as _rw   # App Review account: id-shape exclusions
 
 
 from sqlalchemy.engine import Engine as _SAEngine
@@ -94,15 +95,23 @@ def _tp_write_fence(conn, clauseelement, multiparams, params, execution_options)
     _tp.check_write(clauseelement, multiparams, params)
 
 
+def _not_review_id(col):
+    """Not an App Review world id (backend/review_world.py: 19 digits from 91).
+    NULL-safe: a NULL column is kept, as `~startswith` keeps it."""
+    return or_(col.is_(None), ~col.like(_rw.SQL_LIKE))
+
+
 def _not_test_league(col):
     """Background loaders over leagues never return an onboarding test
-    profile's `qa_tp:` league unless a caller asks for it by id (review M2)."""
-    return ~col.startswith(_tp.LEAGUE_PREFIX, autoescape=True)
+    profile's `qa_tp:` league unless a caller asks for it by id (review M2),
+    nor the App Review account's made-up league."""
+    return and_(~col.startswith(_tp.LEAGUE_PREFIX, autoescape=True), _not_review_id(col))
 
 
 def _not_test_user(col):
-    """…nor a synthetic `qa_` user (Test Stages and the test profile)."""
-    return ~col.startswith("qa_", autoescape=True)
+    """…nor a synthetic `qa_` user (Test Stages and the test profile), nor an
+    App Review seat or manager."""
+    return and_(~col.startswith("qa_", autoescape=True), _not_review_id(col))
 
 # Silent prepared offers are private artifacts, not shown impressions. The
 # participant index covers every consumed manager, including non-app members.
@@ -581,7 +590,8 @@ users_table = Table("users", metadata,
     Column("last_rank_local_date",  String),
     Column("last_rank_tz",          String),
     # ── Verified session persistence (account-auth plan P1/P2) ───────────
-    # verified_via: 'sleeper' | 'apple' | 'google' | 'mfl_login' | 'espn' —
+    # verified_via: 'sleeper' | 'apple' | 'google' | 'mfl_login' | 'espn' |
+    # 'review' (the App Review account, backend/review_world.py) —
     # the source that proved control of this user record. NULL = never
     # verified (username-only). 'mfl_login' = a successful MFL username/
     # password login (POST /api/mfl/auth-link — operator decision 2026-08-11;
@@ -3214,7 +3224,7 @@ sessions_table = Table("sessions", metadata,
     Column("token_hash",   String, primary_key=True),   # SHA-256 hex of the bearer token
     Column("user_id",      String, nullable=False),     # sleeper id or acct_* working key
     Column("account_id",   String),                     # accounts.account_id when anchored
-    Column("verified_via", String),                     # 'sleeper' | 'apple' | 'google' | 'mfl_login' | 'espn'
+    Column("verified_via", String),                     # 'sleeper' | 'apple' | 'google' | 'mfl_login' | 'espn' | 'review'
     Column("account_only", Integer),                    # 1 = acct_* session (no Sleeper source)
     Column("username",     String),                     # for session rebuild after restart
     Column("display_name", String),
@@ -6078,7 +6088,8 @@ def load_leaderboard(
         top = _streak_top(league_user_ids, fetch)
     else:
         top = _rank_count_top(_window_since(window), league_user_ids, fetch)
-    top = [(uid, val) for uid, val in top if not str(uid).startswith("qa_")][:limit]
+    top = [(uid, val) for uid, val in top
+           if not str(uid).startswith("qa_") and not _rw.is_review_id(uid)][:limit]
 
     if not top:
         return {"metric": metric, "window": window, "league_id": league_id,
@@ -10397,6 +10408,7 @@ def load_global_like_rate(days: int = 30) -> tuple[int, int]:
             # Synthetic QA users (qa_*: Test Stages, the onboarding test
             # profile) never move a product-wide learning signal.
             ~trade_decisions_table.c.user_id.startswith("qa_", autoescape=True),
+            _not_review_id(trade_decisions_table.c.user_id),
         ))
         .group_by(trade_decisions_table.c.decision)
     )
@@ -10860,7 +10872,8 @@ def count_archetype_engagement(
     )
     conds = [deck_impressions_table.c.archetype == archetype, has_viewed,
              # Synthetic QA users (qa_*) never move the global audition pool.
-             ~deck_impressions_table.c.user_id.startswith("qa_", autoescape=True)]
+             ~deck_impressions_table.c.user_id.startswith("qa_", autoescape=True),
+             _not_review_id(deck_impressions_table.c.user_id)]
     if since_iso:
         conds.append(deck_impressions_table.c.served_at >= since_iso)
     q_viewed = (select(func.count())
@@ -18381,6 +18394,7 @@ def load_all_signed_up_users() -> list[dict]:
                 # Synthetic QA users (test_users.py qa_*, the onboarding test
                 # profile qa_tp_*) never get digests, reviews or re-engagement.
                 .where(~users_table.c.sleeper_user_id.startswith("qa_", autoescape=True))
+                .where(_not_review_id(users_table.c.sleeper_user_id))
             ).fetchall()
         for r in rows:
             d = dict(r._mapping)
