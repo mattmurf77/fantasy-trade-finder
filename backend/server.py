@@ -35607,6 +35607,17 @@ def extension_auth():
     user_id      = user_data["user_id"]
     display_name = user_data.get("display_name") or username
     avatar       = user_data.get("avatar")
+    # App Review account: ONLY a typed configured sign-in name enters it. The
+    # league is public (repo and proxy routes), so its seat and manager ids
+    # are too; typing one as the username is "not found", with no session.
+    review_seat = _rw.is_review_id(user_id)
+    if review_seat and _rw.seat_for_name(username) != str(user_id):
+        return jsonify({"error": "user_not_found",
+                        "message": f"Sleeper user @{username} not found."}), 404
+    # The session and the users row carry the team's handle, never the name;
+    # only this response echoes the typed name back (the app stores it and
+    # offers "Continue as @<name>").
+    session_username = (user_data.get("username") or username) if review_seat else username
 
     # Best-effort league list for popup display (non-blocking)
     leagues_compact: list = []
@@ -35666,11 +35677,11 @@ def extension_auth():
     # Review seat (backend/review_world.py, gate open): its name IS the
     # proof, so it is built eagerly and verified here, at sign-in, because
     # session/init refuses an unverified session (session_input, 403).
-    review_seat = _rw.is_configured_seat(user_id)
+    review_seat = review_seat and _rw.is_configured_seat(user_id)
     try:
         token, payload = _extension_build_session(
             user_id=user_id,
-            username=username,
+            username=session_username,
             display_name=display_name,
             avatar=avatar,
             load_history=review_seat,
@@ -39007,7 +39018,9 @@ def link_sleeper_source():
                         "message": f"Sleeper user @{username} not found."}), 404
     sleeper_uid = str(user_data["user_id"])
     if _rw.is_review_id(sleeper_uid):
-        return _rw_provider_refusal()
+        return jsonify({"error": "review_account",
+                        "message": "This sample account can't be linked. "
+                                   "Sign out and enter it on the first screen."}), 403
     display_name = user_data.get("display_name") or username
     avatar = user_data.get("avatar")
 

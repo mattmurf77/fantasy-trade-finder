@@ -19,12 +19,18 @@ decades (its ids are near 1.3e18; these are 9.1e18, still below the signed
 64-bit limit):
   * the twelve league managers: `911` + 16 digits (constant, never a session);
   * the league: `919` + 16 digits (constant);
-  * a reviewer seat: `910` + 16 decimal digits of SHA-256(sign-in name).
-A seat id is not in the repo. Changing a name gives a fresh, never-entitled id.
+  * a reviewer seat: `910` + 16 decimal digits of HMAC-SHA256 keyed by the
+    server secret CRON_SECRET over a domain prefix and the sign-in name.
+THE REPOSITORY IS PUBLIC, and so is the league (its rosters and users are
+readable by anyone who knows its id), so a seat id is public. It cannot be
+turned back into the name without the server secret, and the name is never
+served: a seat's user object carries its team's handle, and only a typed
+configured NAME signs in (a review id typed as the username is "not found").
+Changing a name, or the secret, gives a fresh, never-entitled id.
 Exclusions (analytics, crons, grants, eval) test the shape alone.
 
 GATE. Open only when the flag `dev.review_account` is on AND env
-`REVIEW_ACCOUNT_NAMES` lists at least one valid name. Names: lowercase letters
+`REVIEW_ACCOUNT_NAMES` lists at least one valid name AND CRON_SECRET is set. Names: lowercase letters
 and digits with at least one dot, 12 to 40 characters (`NAME_RE`); a Sleeper
 username has no dot, so a name can never shadow a real user. At most
 `MAX_SEATS` names are used, in the order listed: seat 1 plays roster 1 (Red
@@ -41,6 +47,7 @@ observed 2026-11-29). `text_names_review` guards request bodies.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -82,9 +89,26 @@ def manager_id(index: int) -> str:
     return MANAGER_PREFIX + f"{int(index):016d}"
 
 
-def seat_id(name: str) -> str:
-    digest = int(hashlib.sha256(name.encode("utf-8")).hexdigest(), 16)
-    return SEAT_PREFIX + f"{digest % 10 ** 16:016d}"
+#: The server secret that keys seat ids. The repository is public, so a seat
+#: id must not be computable from the name alone (an 8-character random part
+#: could be recovered offline from a public seat id). Production already
+#: requires CRON_SECRET; changing it changes every seat id.
+KEY_ENV = "CRON_SECRET"
+_SEAT_DOMAIN = b"fleeced-review-seat-v1\x00"
+
+
+def _seat_key() -> bytes:
+    return (os.environ.get(KEY_ENV, "") or "").encode("utf-8")
+
+
+def seat_id(name: str) -> str | None:
+    """`910` + 16 decimal digits of HMAC-SHA256(server secret, domain || name).
+    None when the secret is unset (the gate is then closed)."""
+    key = _seat_key()
+    if not key:
+        return None
+    mac = hmac.new(key, _SEAT_DOMAIN + name.encode("utf-8"), hashlib.sha256).hexdigest()
+    return SEAT_PREFIX + f"{int(mac, 16) % 10 ** 16:016d}"
 
 
 def is_review_id(value) -> bool:
@@ -170,8 +194,19 @@ def configured_names() -> tuple[str, ...]:
     return _names_cache[1]
 
 
+_key_warned = False
+
+
 def enabled() -> bool:
-    return bool(configured_names()) and _flag_on()
+    global _key_warned
+    if not configured_names() or not _flag_on():
+        return False
+    if not _seat_key():
+        if not _key_warned:
+            _key_warned = True
+            log.warning("review account: %s is unset, so the gate stays closed", KEY_ENV)
+        return False
+    return True
 
 
 def seats() -> list[tuple[int, str, str]]:
@@ -179,6 +214,10 @@ def seats() -> list[tuple[int, str, str]]:
     if not enabled():
         return []
     return [(i + 1, n, seat_id(n)) for i, n in enumerate(configured_names())]
+
+
+def is_configured_name(name) -> bool:
+    return seat_for_name(name) is not None
 
 
 def seat_for_name(name) -> str | None:
@@ -274,10 +313,13 @@ def _manager(index: int) -> dict:
 
 
 def _user_obj(uid: str) -> dict | None:
-    for number, name, sid in seats():
+    for number, _, sid in seats():
         if sid == uid:
+            # The sign-in name is never shown to anyone: the league and the
+            # user lookups are public (anyone who knows the league id can read
+            # them), so a seat carries its team's handle, like a manager.
             m = _manager(number)
-            return {"user_id": sid, "username": name, "display_name": m["handle"],
+            return {"user_id": sid, "username": m["handle"], "display_name": m["handle"],
                     "avatar": None, "is_bot": False}
     for m in _world()["managers"]:
         if manager_id(m["index"]) == uid:
