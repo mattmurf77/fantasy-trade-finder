@@ -54,6 +54,7 @@ import PaywallScreen from '../screens/PaywallScreen';
 import TipJarScreen from '../screens/TipJarScreen';
 import LeaguePassScreen from '../screens/LeaguePassScreen';
 import FounderWelcomeScreen from '../screens/FounderWelcomeScreen';
+import LeagueUpsellScreen, { type LeagueUpsellParams } from '../screens/LeagueUpsellScreen';
 import PushPrimingModal from '../components/PushPrimingModal';
 import FeedbackFAB from '../components/FeedbackFAB';
 import AnalystGuide from '../components/AnalystGuide';
@@ -237,7 +238,8 @@ type AuthStack = {
   // #393 M3 — the Founding GMs welcome, once, after a purchase in the club
   // window (screens/FounderWelcomeScreen.tsx). `period` picks the body's
   // plan variant; `since` is the join date (ISO).
-  FounderWelcome: { period: 'annual' | 'monthly'; since?: string };
+  // `then` (D-290): league pass upsell page D, opened by the welcome's Back.
+  FounderWelcome: { period: 'annual' | 'monthly'; since?: string; then?: LeagueUpsellParams };
   // Tip jar (same flag, same dark posture). Money with NO entitlement — see
   // screens/TipJarScreen.tsx.
   TipJar: { source: string };
@@ -247,6 +249,10 @@ type AuthStack = {
   // paywall_purchase_* events; `mode: 'manage'` is Settings' entry (the
   // screen decides what it shows from GET /api/league-pass either way).
   LeaguePass: { source: string; mode?: 'manage' };
+  // League pass upsell steps B / C / D (flags `monetize.lp_upsell_*`, dark;
+  // D-290). Registered unconditionally; the screen self-guards. Opened only
+  // by the paywall (B, C over it; D in its place) or the Founder welcome (D).
+  LeagueUpsell: LeagueUpsellParams;
 };
 
 const Stack = createNativeStackNavigator<AuthStack>();
@@ -872,6 +878,17 @@ export default function RootNav({ booted }: { booted: boolean }) {
             with it after a purchase in the club window, so its one button
             returns to the same card. A full-screen MODAL (no FeedbackFAB,
             #188), no swipe-dismiss: Back to my trades is the way out. */}
+        {/* League pass upsell steps B / C / D (D-290; flags
+            `monetize.lp_upsell_who | _free | _after`, dark). Paywall's modal
+            conventions: own header with the explicit ✕
+            (`league-upsell.close`), no FeedbackFAB (#188), self-guards on
+            its flag, the session and StoreKit's free month (C). No deep
+            link. */}
+        <Stack.Screen
+          name="LeagueUpsell"
+          component={LeagueUpsellScreen}
+          options={{ presentation: 'modal', headerShown: false }}
+        />
         <Stack.Screen
           name="FounderWelcome"
           component={FounderWelcomeScreen}

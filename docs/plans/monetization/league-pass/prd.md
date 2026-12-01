@@ -125,6 +125,10 @@ none, and more ranked managers per league.
   becomes covered. Nothing about their plan changes automatically.
 - **R30.** The paywall offers the pass as a separate entry, not as a third plan row
   beside monthly and annual.
+  Exception, owner 2026-11-30 (D-290): the test page A behind the dark flag
+  `monetize.lp_upsell_plans` shows the pass as a third plan row; the row only opens the
+  league pass page, where a league is picked before any price or Subscribe. The paywall
+  without that flag keeps R30 ([upsell scope](../league-pass-upsell/scope.md)).
 - **R42.** (Operator, 2026-11-25: "existing pro users need the option to purchase a
   league pass".) A Pro user who is not already a pass buyer can buy a pass from Settings
   › Subscription, whether or not a leaguemate's pass covers them. Holding Pro from another

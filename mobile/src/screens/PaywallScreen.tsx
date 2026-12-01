@@ -42,8 +42,12 @@ import { isUnverifiedSession, verifyThenReturn } from '../state/usePaywallGate';
 import { track } from '../api/events';
 import { claimFounderWelcome, clubWindowOpen } from './FounderWelcomeScreen';
 import { LeaguePassOtherLeagueLine, LeaguePassPaywallEntry } from '../components/LeaguePassRows';
+import { claimFirst, claimUpsell, runUpsellStep, useLeagueUpsell } from '../state/leagueUpsell';
+import { afterStepAllowed, UPSELL_SOURCE } from '../utils/leagueUpsell';
+import PaywallThreePlans, { type ThreePlansRow } from '../components/PaywallThreePlans';
 import {
   FOUNDER_TAG,
+  LEAGUE_PLAN_TITLE,
   MON,
   PLAN_TITLE,
   annualSubLine,
@@ -107,6 +111,21 @@ import {
 // anywhere. `config.trial_eligible` is never read for copy.
 //
 // No countdown, days-left, trial-end date or "ends soon" anywhere (D10).
+//
+// LEAGUE PASS UPSELL (flags `monetize.lp_upsell_*`, all dark; D-290). With
+// every flag off nothing below changes: no request, no layout, no await.
+//   B / C: at the purchase tap, after the unverified check and before
+//     anything else, a step page may open over this one (state/leagueUpsell
+//     .runUpsellStep). Its choice comes back here: 'pro' runs THIS purchase,
+//     for the plan selected, with no second tap; 'league' opens LeaguePass;
+//     'close' returns to this card with nothing bought.
+//   D: after a completed purchase, page D replaces this modal (or follows
+//     the Founding GMs welcome, through its `then` param).
+//   A purchase a page led to carries that page's `source` (upsell_*).
+//   A: while `monetize.lp_upsell_plans` is on (and, while the config loads,
+//     so the control layout never flashes first), this screen renders
+//     components/PaywallThreePlans with its own state and handlers; the
+//     league row's button opens LeaguePass, a Pro row's is this purchase.
 //
 // #188 — this is a MODAL. Modals are the documented FeedbackFAB exception, so
 // there is deliberately no FeedbackFAB here.
@@ -182,6 +201,8 @@ export default function PaywallScreen({ navigation, route }: any) {
   const { height: windowHeight } = useWindowDimensions();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Page A only (D-290): the league pass row is selected instead of a plan.
+  const [leagueRowSelected, setLeagueRowSelected] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
   const [idReady, setIdReady] = useState(() => isIdentityReady(userId));
@@ -254,6 +275,12 @@ export default function PaywallScreen({ navigation, route }: any) {
   });
 
   const config: PaywallConfig | undefined = configQuery.data;
+  // League pass upsell (D-290): every input, decided in utils/leagueUpsell.
+  const upsell = useLeagueUpsell(config);
+  // At most one upsell page per paywall visit (D can't follow B or C).
+  const upsellShown = useRef(false);
+  // One step at a time: a second tap while a step opens does nothing.
+  const stepping = useRef(false);
   const closesAt = config?.club?.closes_at;
   const [expiredCutoff, setExpiredCutoff] = useState<string>();
   useEffect(() => {
@@ -359,16 +386,64 @@ export default function PaywallScreen({ navigation, route }: any) {
     });
   }, [paywallOn, unverified, source, gate, kind]);
 
+  // Page A's impression, once per paywall mount (league_upsell_viewed).
+  const threePlansViewed = useRef(false);
+  useEffect(() => {
+    if (!paywallOn || unverified || !upsell.threePlans || threePlansViewed.current) return;
+    threePlansViewed.current = true;
+    track('league_upsell_viewed', { page: 'plans', source });
+  }, [paywallOn, unverified, upsell.threePlans, source]);
+
   const onPurchase = useCallback(async () => {
     // D9: an unverified session never reaches Apple's sheet.
     if (isUnverifiedSession()) {
       verifyFirst();
       return;
     }
-    if (!selected || busy || !userId) return;
+    if (!selected || busy || !userId || stepping.current) return;
+    // D-290 B / C: empty with the flags off, so no await is added.
+    let purchaseSource = source;
+    if (upsell.preOrder.length > 0) {
+      stepping.current = true;
+      try {
+        const page = await claimFirst(userId, upsell.preOrder);
+        if (page === 'who' || page === 'free') {
+          upsellShown.current = true;
+          // The choice comes back once the step's modal has left the screen
+          // (state/leagueUpsell STEP_DISMISS_MS). A 'pro' choice shows this
+          // button as busy through that wait, so it never reads as a dead tap.
+          const choice = await runUpsellStep(() => navigation.navigate('LeagueUpsell', {
+            page,
+            source,
+            leaguePrice: upsell.league.price ?? '',
+            leagueFreeMonth: upsell.league.freeMonth === true,
+            planPeriod: selected.period,
+            planPrice: selected.price,
+            planFreeMonth: eligibleFor(selected.product.product_id),
+          }), (c) => { if (c === 'pro') setBusy(true); });
+          if (choice === 'league') {
+            navigation.navigate('LeaguePass', { source: UPSELL_SOURCE[page] });
+            return;
+          }
+          if (choice !== 'pro') return;
+          // The session may have changed while the step was up.
+          if (isUnverifiedSession()) {
+            setBusy(false);
+            verifyFirst();
+            return;
+          }
+          purchaseSource = UPSELL_SOURCE[page];
+          // Back to the purchase below, which sets busy again in this same
+          // tick (batched, no flicker); the no-package exit leaves it clear.
+          setBusy(false);
+        }
+      } finally {
+        stepping.current = false;
+      }
+    }
     const productId = selected.product.product_id;
     setStatus(null);
-    track('paywall_purchase_initiated', { product_id: productId, source });
+    track('paywall_purchase_initiated', { product_id: productId, source: purchaseSource });
     if (!selected.pkg) {
       // No StoreKit package behind this row — offerings never loaded (no SDK
       // key, Expo Go, or an offering without this SKU). Say so plainly.
@@ -388,18 +463,28 @@ export default function PaywallScreen({ navigation, route }: any) {
         track('paywall_purchase_failed', { product_id: productId, user_cancelled: false });
         return;
       }
-      track('paywall_purchase_completed', { product_id: productId, source });
+      track('paywall_purchase_completed', { product_id: productId, source: purchaseSource });
       // Optimistic unlock so the app opens up now; the webhook + the fetch
       // below are what actually decide, and the server can still say no.
       if (customerInfoStillApplies(userId)) noteCustomerInfo(hasProEntitlement(result.customerInfo));
       await refreshEntitlements();
+      // D-290 D: claimed before the welcome, so it follows it (`then`).
+      const after = afterStepAllowed(upsell.base, upsell.flags, upsellShown.current, upsell.league.price)
+        && (await claimUpsell(userId, 'after'))
+        ? { page: 'after' as const, source, leaguePrice: upsell.league.price ?? '' }
+        : null;
       // D10: the Founding GMs welcome, once per user, only inside the club
       // window. It REPLACES this modal, so its Back lands on the same card.
       if (clubWindowOpen(config?.club, Date.now()) && (await claimFounderWelcome(userId))) {
         navigation.replace('FounderWelcome', {
           period: selected.period,
           since: activeProFrom(result.customerInfo)?.since ?? new Date().toISOString(),
+          ...(after ? { then: after } : {}),
         });
+        return;
+      }
+      if (after) {
+        navigation.replace('LeagueUpsell', after);
         return;
       }
       dismiss();
@@ -417,7 +502,7 @@ export default function PaywallScreen({ navigation, route }: any) {
     } finally {
       setBusy(false);
     }
-  }, [selected, busy, userId, source, noteCustomerInfo, refreshEntitlements, dismiss, closeSoon, verifyFirst, config, navigation]);
+  }, [selected, busy, userId, source, noteCustomerInfo, refreshEntitlements, dismiss, closeSoon, verifyFirst, config, navigation, upsell, eligibleFor]);
 
   const onRestore = useCallback(async () => {
     // D9: Restore waits for verification too (R28.9 3f).
@@ -658,6 +743,66 @@ export default function PaywallScreen({ navigation, route }: any) {
       <LeaguePassPaywallEntry source={source} />
     </View>
   );
+
+  // D-290 page A: the three-plans layout, in place of everything below.
+  if (upsell.threePlans || (upsell.flags.plans && configQuery.isLoading)) {
+    const leaguePrice = upsell.league.price;
+    const leagueId = upsell.league.productId;
+    const rows: ThreePlansRow[] = plans.map((plan) => ({
+      id: plan.product.product_id,
+      title: PLAN_TITLE[plan.period],
+      price: pricePerPeriod(plan.period, plan.price),
+    }));
+    if (upsell.threePlans && leagueId && leaguePrice) {
+      rows.push({ id: leagueId, title: LEAGUE_PLAN_TITLE, sub: MON['mon.up.lp.sub'], price: pricePerPeriod('annual', leaguePrice) });
+    }
+    const leagueOn = leagueRowSelected && !!leagueId && !!leaguePrice;
+    // The selected row's free month, only when StoreKit confirmed it.
+    const freeLine = leagueOn
+      ? (upsell.league.freeMonth === true && leaguePrice ? trialLine('annual', leaguePrice) : null)
+      : (eligible && selected ? trialLine(selected.period, selected.price) : null);
+    return (
+      <PaywallThreePlans
+        invitee={invitee}
+        headline={headlineFor(source, kind)}
+        body={body}
+        inviteeBoard={!!invitee}
+        otherLeagueLine={<LeaguePassOtherLeagueLine />}
+        rows={rows}
+        selectedId={leagueOn ? leagueId : selectedId}
+        onSelect={(id) => {
+          if (id === leagueId) {
+            setLeagueRowSelected(true);
+          } else {
+            setLeagueRowSelected(false);
+            setSelectedId(id);
+          }
+        }}
+        freeLine={freeLine}
+        ctaLabel={leagueOn ? MON['mon.up.continue'] : ctaLabel(eligible)}
+        onCta={() => {
+          if (leagueOn) {
+            track('league_upsell_chosen', { page: 'plans', choice: 'league' });
+            navigation.navigate('LeaguePass', { source: UPSELL_SOURCE.plans });
+            return;
+          }
+          track('league_upsell_chosen', { page: 'plans', choice: 'pro' });
+          void onPurchase();
+        }}
+        ctaLoading={!leagueOn && (busy || identityPending)}
+        ctaDisabled={leagueOn ? false : !selected || busy || identityPending}
+        statusSlot={statusSlot}
+        loading={loading}
+        empty={!loading && plans.length === 0}
+        dismissible={dismissible}
+        busy={busy}
+        onClose={dismiss}
+        onRestore={() => void onRestore()}
+        onTerms={() => openLegal('/terms')}
+        onPrivacy={() => openLegal('/privacy')}
+      />
+    );
+  }
 
   return (
     <SafeAreaView style={styles.root} testID="paywall-screen" edges={['top', 'bottom']}>

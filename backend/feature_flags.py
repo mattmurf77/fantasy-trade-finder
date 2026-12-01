@@ -344,6 +344,12 @@ FLAG_KEYS: tuple[str, ...] = (
     "monetize.pro",                # Pro subscription SKUs + gate list (docs/plans/monetization/pro-subscription/)
     "monetize.season_pass",        # year-labeled season SKUs (docs/plans/monetization/season-pass/)
     "monetize.league_pass",        # league pass: one buyer covers a league (docs/plans/monetization/league-pass/)
+    # League pass upsell test pages (docs/plans/monetization/league-pass-upsell/scope.md, D-290);
+    # client-only, one per page; precedence in mobile/src/utils/leagueUpsell.ts.
+    "monetize.lp_upsell_plans",    # page A: the paywall with the pass as a third plan row
+    "monetize.lp_upsell_who",      # page B: "Who's it for?" step after the purchase tap
+    "monetize.lp_upsell_free",     # page C: the league free-month step (StoreKit-confirmed only)
+    "monetize.lp_upsell_after",    # page D: the step after an individual Pro purchase
     "monetize.founder",            # Founder Lifetime offer window (docs/plans/monetization/founder-lifetime/)
     "monetize.affiliate",          # affiliate placements + partner registry (docs/plans/monetization/affiliate/)
     "monetize.ads_web",            # web display ads (docs/plans/monetization/ads/)

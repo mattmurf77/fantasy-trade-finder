@@ -1,5 +1,26 @@
 # Decisions — Fantasy Trade Finder
 
+## D-290 — League pass upsell: four test pages behind four dark flags, in the owner's own wording, with recorded exceptions to the paywall's rules
+
+**Date:** 2026-11-30 · **Who:** the owner approved four drawn pages and said "Build it" (2026-11-30); the reviewing session ruled the open questions from that approval; built by a builder subagent on `feat/league-pass-upsell-test`. Scope: `docs/plans/monetization/league-pass-upsell/scope.md`. Drawings: outside the repo (`data/review/league-pass-upsell-2026-11-29/`).
+**Context:** the owner wants to test ways of selling the league pass (`ftf_league_annual`) to people buying Fleeced Pro. Each page is a test behind its own flag, default off; with every flag off the app is unchanged.
+**Decision:**
+- Flags `monetize.lp_upsell_plans` (A: the paywall with the pass as a third plan row), `monetize.lp_upsell_who` (B: "Who's it for?" after the purchase tap), `monetize.lp_upsell_free` (C: the league free month, only when StoreKit confirms it for this Apple ID), `monetize.lp_upsell_after` (D: after an individual Pro purchase, after the Founding GMs welcome when that shows). Client-only.
+- Shared gate (`utils/leagueUpsell.upsellBaseOpen`): `monetize.paywall` and `monetize.league_pass` on, a verified session (never unverified, demo or unknown), the server config's `league_pass` block, loaded entitlements, no league product held (`league_pass_iap`, or a live pass as buyer), at least one league, and not every league already covered by a live pass.
+- Precedence: at most one upsell page per paywall visit. A on → the paywall is A, and B, C and D never show. Otherwise at the tap: C when due, else B when due. D only when no upsell page showed in that visit. B, C and D show once per user (`ftf_lp_upsell_<page>_shown_<user_id>`, claimed before showing; kept by the account reset). A shows on every paywall view.
+- No purchase on B, C or D. B and C hand the choice back to the paywall's own purchase call (a promise resolved when the step closes), so Apple's sheet opens for the chosen plan with no second tap; the league choice opens today's `LeaguePass` screen. Purchases through a page carry `source` `upsell_plans | upsell_who | upsell_free | upsell_after`. New events `league_upsell_viewed` and `league_upsell_chosen` (NON_INTENT).
+- Wording: the `mon.up.*` block is the owner's own wording, given directly on 2026-11-30, new keys only (`mon.pay.b1` and `mon.pay.b4` unchanged). It has not been through the marketing or legal review the rest of `copy/monetization.ts` comes from (that file's stated source, `docs/plans/org-bringup/leads/marketing-lead-copy.md`, is not in this repository). "Fleeced League Pass" is the product name the approved `mon.lp.disclosure.*` lines already use.
+- Page A omits the `disclosure()` billing sentence by this decision (the owner was shown the cut by name and approved the page). The control paywall keeps it and `check-paywall` 12 unchanged; `check-league-upsell` pins that the three-plans component renders no disclosure.
+- Page A shows the pass as a plan row, an exception to league pass PRD R30 for this test page only. The row only opens the league pass page, where a league must be picked before any price or Subscribe; control keeps R30 and its pins.
+**Open before any of these flags goes on in production:**
+1. The `mon.up.*` wording has not had the marketing or legal review.
+2. Page A has no billing disclosure sentence above its button (App Store guideline 3.1.2; Schedule 2 of Apple's agreement was not read).
+3. Page A's plan row departs from PRD R30.
+4. Page C says "free" in its headline and a row label. It shows only when StoreKit confirms the league product's free month, but the paywall's rule keeps "free" to one small line. The month C offers belongs to the league product; free months are per subscription group, so continuing with Pro uses it up, and "You have a month free" can be read as Pro's.
+5. Page D follows the Founding GMs welcome during the club window. The pass replaces the individual plan just bought, the buyer has used the group's free month (so the pass is charged at once), and `mon.lp.quote.replaces` warns that the Founder price may be lost. "Your Pro plan: Included" is the owner's wording for that row.
+6. The experiment to compare control/A/B/C/D needs a new experiment layer and purchase metrics (the scope's "next change").
+**Consequences:** nothing changes with the flags off (pinned by `check-league-upsell`). C and D cannot be reached on a build without StoreKit; a fixture preview patch outside the repo shows them on the simulator, and a TestFlight checklist covers the rest.
+
 ## D-289 — Home tiles: the playoff card's values on one centred line without the "likely" note; Next move shows the move alone, its reason behind an info button
 
 **Date:** 2026-11-28 · **Who:** the owner, from a screenshot of Home at phone width, through the main session; built by a builder subagent on `fix/home-tiles-tidy`. Scope: `docs/plans/home-tiles-tidy/scope.md`.
