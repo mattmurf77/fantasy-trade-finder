@@ -335,6 +335,8 @@ There was no 429 handling on any Sleeper path before S0. `_sleeper_get` retried 
 readers (`trade_block_service._fetch_rosters` / `fetch_league_players`,
 `sleeper_trades_service.fetch_week_transactions`, `suggestion_telemetry.fetch_league_roster_map`).
 
+The App Review account (`backend/review_world.py`) is answered BEFORE this circuit, at the top of `_sleeper_get`, and at the top of each urllib-direct reader; `sleeper_write` refuses a GraphQL body naming a review-world id. Those ids never reach Sleeper, gate open or closed.
+
 - **Opens on a 429** for `min(3600, max(Retry-After, uniform(b/2, b)))` s, with `b = min(600, 2 * 2^(n-1))` and `n`
   counting consecutive 429s. `Retry-After` may be delta-seconds or an HTTP date; an unparseable value is ignored.
   A `Retry-After` above the 600 s soft cap is honored up to the 3,600 s ceiling.

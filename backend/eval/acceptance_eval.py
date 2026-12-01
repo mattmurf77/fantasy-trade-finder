@@ -75,6 +75,7 @@ REPO = Path(__file__).resolve().parents[2]
 BILATERAL_ARM = "owner_v2_bilateral"
 DEMO_LEAGUE = "league_demo"
 STAGE_PREFIXES = ("qa_", "demo_", "test_")
+from backend.review_world import SQL_LIKE as _REVIEW_LIKE, is_review_id as _is_review_id  # noqa: E402
 MIN_CELL = 5            # any reported cell below this is suppressed
 MIN_GROUPS = 5          # fewer users than this: grouped CV cannot generalise
 EPV = 10                # events per variable for an estimable head
@@ -404,7 +405,7 @@ class _Reader:
 def _excluded_user(uid: str | None, allowlist: set) -> str | None:
     if uid is None:
         return None
-    if str(uid).startswith(STAGE_PREFIXES):
+    if str(uid).startswith(STAGE_PREFIXES) or _is_review_id(uid):
         return "stage_user"
     if uid in allowlist:
         return "tester_allowlist"
@@ -601,7 +602,8 @@ def _served_volume(rd, *, since, until, allowlist, first) -> dict:
     end = until or (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()
     where = ("served_at >= :a AND served_at < :b AND (is_ghost IS NULL OR is_ghost = 0) "
              "AND league_id <> :demo AND user_id NOT LIKE 'qa\\_%' ESCAPE '\\' "
-             "AND user_id NOT LIKE 'demo\\_%' ESCAPE '\\' AND user_id NOT LIKE 'test\\_%' ESCAPE '\\'")
+             "AND user_id NOT LIKE 'demo\\_%' ESCAPE '\\' AND user_id NOT LIKE 'test\\_%' ESCAPE '\\' "
+             f"AND user_id NOT LIKE '{_REVIEW_LIKE}'")
     expanding = ()
     params = {"demo": DEMO_LEAGUE}
     if allowlist:

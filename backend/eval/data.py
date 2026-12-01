@@ -194,6 +194,7 @@ from sqlalchemy import (
 )
 
 from backend.database import deck_impressions_table, deck_outcomes_table
+from backend.review_world import SQL_LIKE as _REVIEW_LIKE
 from backend.eval import evidence_pack
 from backend.eval.contract import PROJECTION_KEYS, REDACTED_PARTNER_PREFIX, card_impression_id
 
@@ -476,7 +477,8 @@ def load_decks(
         else:
             # Synthetic QA users (qa_*: Test Stages, the onboarding test
             # profile) never feed the eval nightly or the value-model refit.
-            q = q.where(~imp.c.user_id.startswith("qa_", autoescape=True))
+            q = q.where(~imp.c.user_id.startswith("qa_", autoescape=True),
+                        ~imp.c.user_id.like(_REVIEW_LIKE))   # App Review account
         if league_id:
             q = q.where(imp.c.league_id == league_id)
         rows = conn.execute(q).fetchall()
@@ -492,7 +494,8 @@ def load_decks(
             if user_id:
                 pq = pq.where(_PACKS.c.user_id == user_id)
             else:
-                pq = pq.where(~_PACKS.c.user_id.startswith("qa_", autoescape=True))
+                pq = pq.where(~_PACKS.c.user_id.startswith("qa_", autoescape=True),
+                              ~_PACKS.c.user_id.like(_REVIEW_LIKE))
             if league_id:
                 pq = pq.where(_PACKS.c.league_id == league_id)
             packs = conn.execute(pq).fetchall()

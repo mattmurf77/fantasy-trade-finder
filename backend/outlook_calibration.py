@@ -610,6 +610,7 @@ def report(*, since=None, include_open=False, round_id=ROUND_ID):
     statuses = Counter(s["status"] for s in sessions)
     answered = Counter(c["session_id"] for c in all_cards if c["graded_at"] is not None)
     targets, coverage = connected_targets()
+    targets = _without_review(targets)
     connected = {(t["user_id"], t["league_id"]) for t in targets}
     latest = {}
     for s in all_sessions:  # database orders by created_at/session_id
@@ -664,6 +665,14 @@ def report(*, since=None, include_open=False, round_id=ROUND_ID):
                                      if any(v in json.loads(s["counts_json"]).get("arms", {}) for s in sessions))]}}
 
 
+def _without_review(targets):
+    """Calibration and grading never use the App Review account's made-up
+    league. connected_targets keeps it: the projection bootstrap needs it."""
+    from .review_world import is_review_id
+    return [t for t in targets
+            if not is_review_id(t["user_id"]) and not is_review_id(t["league_id"])]
+
+
 def connected_targets():
     """Known own-account league actions, never the imported opponent roster list.
 
@@ -709,6 +718,7 @@ def pregenerate(*, offset=0, limit=MAX_BATCH, targets=None, round_id=ROUND_ID):
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_BATCH:
         raise grading.GradingError("invalid_body", 400)
     connected, coverage = connected_targets()
+    connected = _without_review(connected)
     if targets is not None:
         if not isinstance(targets, list) or not targets or len(targets) > MAX_BATCH:
             raise grading.GradingError("invalid_body", 400)

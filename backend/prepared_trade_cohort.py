@@ -16,6 +16,10 @@ from typing import Callable, Iterable, Mapping
 from .sleeper_roster import owns_roster
 
 VERSION = "prepared-cohort-1"
+# The App Review account's ids (backend/review_world.py ID_RE), kept local so
+# this module stays dependency-injected.
+import re as _re
+_REVIEW_ID = _re.compile(r"^91\d{17}$")
 PLATFORMS = frozenset({"sleeper", "espn", "mfl", "fleaflicker"})
 FORMATS = frozenset({"1qb_ppr", "sf_tep"})
 # verified_via values eligible for prepared-trade discovery. "espn" = the ESPN
@@ -159,7 +163,8 @@ def discover_targets(*, users: Iterable[Mapping], leagues: Iterable[Mapping],
             record("invalid_actor"); continue
         if row.get("deleted") or row.get("deleted_at"):
             record("deleted_actor", uid=uid); continue
-        if uid.startswith(("espn:", "mfl:", "flea:", "fleaflicker:", "demo_user_", "test_", "qa_")):
+        if uid.startswith(("espn:", "mfl:", "flea:", "fleaflicker:", "demo_user_", "test_", "qa_")) \
+                or _REVIEW_ID.match(uid):   # App Review account (review_world.ID_RE)
             record("opponent_only_actor", uid=uid); continue
         if aliases.get(uid) and aliases[uid] != uid:
             record("superseded_account_alias", uid=uid); continue

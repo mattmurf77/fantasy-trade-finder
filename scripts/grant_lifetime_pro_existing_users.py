@@ -101,6 +101,10 @@ SECRET_ENV = "CRON_SECRET"   # what server._require_cron_auth compares X-Cron-Se
 ACCT = "acct_"
 ENTRY = "entry:"
 _SLEEPER_ID = re.compile(r"^\d+$")
+# The App Review account's ids (backend/review_world.py ID_RE): all digits,
+# but never a person. Skipped, so a review seat is never granted Pro (the
+# reviewer must be able to buy).
+_REVIEW_ID = re.compile(r"^91\d{17}$")
 _CUTOFF = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})")
 
 
@@ -164,7 +168,7 @@ def discover(created_before: datetime | None) -> dict:
     """Every person, by canonical working key, with skip counts."""
     counts = {"users_rows": 0, "accounts_rows": 0, "synthetic": 0,
               "orphan_acct": 0, "unverified_entry": 0, "after_cutoff": 0,
-              "undated": 0}
+              "undated": 0, "review_account": 0}
     with db.engine.connect() as conn:
         accts = {r.account_id: r for r in conn.execute(select(
             db.accounts_table.c.account_id, db.accounts_table.c.sleeper_user_id,
@@ -187,13 +191,17 @@ def discover(created_before: datetime | None) -> dict:
         bound id, if any), but resolves a bare Sleeper id only through users.
         None = bound to a synthetic id."""
         bound = accts[aid].sleeper_user_id
+        if bound and _REVIEW_ID.match(bound):
+            return None
         if bound and bound in present:
             return bound if (_SLEEPER_ID.match(bound) or bound.startswith(ENTRY)) else None
         return f"{ACCT}{aid}"
 
     for r in users:
         uid = str(r.sleeper_user_id or "")
-        if _SLEEPER_ID.match(uid):
+        if _REVIEW_ID.match(uid):
+            counts["review_account"] += 1
+        elif _SLEEPER_ID.match(uid):
             add(uid, r.created_at)
         elif uid.startswith(ACCT):
             aid = uid[len(ACCT):]

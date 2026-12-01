@@ -577,6 +577,9 @@ FLAG_KEYS: tuple[str, ...] = (
     "dev.test_profile",      # /api/test-profile/* — the operator's onboarding test
                              # profile (backend/test_profile.py). Also needs the
                              # real account in env TEST_PROFILE_ACCOUNTS.
+    "dev.review_account",    # the App Review sign-in: a made-up Sleeper league
+                             # served by us (backend/review_world.py). Also needs
+                             # env REVIEW_ACCOUNT_NAMES. Default off.
     # ── #158/#170/#171 — owned draft picks in calculator + suggestions ──
     # picks.owned_sync: revive sync_draft_picks on the league-sync path
     # (session_init daemon for Sleeper; link/import for MFL) + normalize MFL
