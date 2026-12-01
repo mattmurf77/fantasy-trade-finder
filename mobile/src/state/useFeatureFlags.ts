@@ -181,6 +181,16 @@ const LAUNCHED_FLAG_DEFAULTS: FlagMap = {
   'onboarding.landing': true,
   'mfl.link': true,
   'account.settings_hub': true,
+  // ── The league pass upsell pages (D-292, the owner's 2026-12-01 ruling:
+  // the pages are the baseline, not tests). Absent here, a first-ever or
+  // offline boot would paint the old paywall and then flip to page A. Each
+  // carries config/features.json's value (pinned by
+  // mobile/tests/check-league-upsell.js 2c, which compares the two files);
+  // a server `false` still switches its page off on the next revalidate.
+  'monetize.lp_upsell_plans': true,
+  'monetize.lp_upsell_who': true,
+  'monetize.lp_upsell_free': true,
+  'monetize.lp_upsell_after': true,
   // NOT baked, on purpose (release-lead #502 QA P1-1): the landing's
   // platform-chip flag. While the server holds it off (the entry-purge
   // window) a baked `true` would paint chips whose entry sheet dead-ends

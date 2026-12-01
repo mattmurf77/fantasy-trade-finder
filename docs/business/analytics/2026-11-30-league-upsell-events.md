@@ -1,6 +1,6 @@
 # Tracking-plan addendum — League pass upsell test pages
 
-**Date:** 2026-11-30 · **Status:** registered on `feat/league-pass-upsell-test` in the same commit as the app's emitters; the pages are behind flags `monetize.lp_upsell_plans | _who | _free | _after`, all off, so nothing fires yet
+**Date:** 2026-11-30 · **Status:** registered on `feat/league-pass-upsell-test` in the same commit as the app's emitters; the pages are behind flags `monetize.lp_upsell_plans | _who | _free | _after`, all off, so nothing fires yet. **Update 2026-12-01 (D-292):** the four flags are on by default, so these events fire for every paywall view that passes the shared gate. `source` rules unchanged.
 **Parent:** [2026-07-17-tracking-plan-v2.md](2026-07-17-tracking-plan-v2.md)
 **Origin:** [../../plans/monetization/league-pass-upsell/scope.md](../../plans/monetization/league-pass-upsell/scope.md) · D-290
 **Registries touched:** `backend/analytics_taxonomy.py` (`ALLOWED_CLIENT_EVENTS`, `CLIENT_EVENT_PROPS`, and the `paywall_*` `source` comment) and `backend/analytics_queries.py` (`NON_INTENT_EVENTS`). **Not** `FUNNEL_CRITICAL`, **not** `SERVER_FIRED_EVENTS`. Pinned by `backend/tests/test_analytics_taxonomy_league_upsell.py` and `mobile/tests/check-league-upsell.js` (section 6).

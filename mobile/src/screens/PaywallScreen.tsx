@@ -112,20 +112,27 @@ import {
 //
 // No countdown, days-left, trial-end date or "ends soon" anywhere (D10).
 //
-// LEAGUE PASS UPSELL (flags `monetize.lp_upsell_*`, all dark; D-290). With
-// every flag off nothing below changes: no request, no layout, no await.
-//   B / C: at the purchase tap, after the unverified check and before
+// LEAGUE PASS UPSELL (flags `monetize.lp_upsell_*`, on by default since
+// D-292; D-290). With every flag off, or a session that fails the shared
+// gate, nothing below changes: no request, no layout, no await. Page A
+// shuts out none of the others (D-292).
+//   B / C: at the purchase tap on a Pro plan (page A's or this layout's),
+//     after the unverified check and before
 //     anything else, a step page may open over this one (state/leagueUpsell
 //     .runUpsellStep). Its choice comes back here: 'pro' runs THIS purchase,
 //     for the plan selected, with no second tap; 'league' opens LeaguePass;
 //     'close' returns to this card with nothing bought.
 //   D: after a completed purchase, page D replaces this modal (or follows
-//     the Founding GMs welcome, through its `then` param).
-//   A purchase a page led to carries that page's `source` (upsell_*).
+//     the Founding GMs welcome, through its `then` param), unless B or C
+//     showed in this visit.
+//   A purchase B or C led to carries that page's `source` (upsell_who |
+//     upsell_free); a Pro purchase straight from page A keeps the paywall's
+//     entry point. LeaguePass opened from a page carries that page's.
 //   A: while `monetize.lp_upsell_plans` is on (and, while the config loads,
 //     so the control layout never flashes first), this screen renders
 //     components/PaywallThreePlans with its own state and handlers; the
-//     league row's button opens LeaguePass, a Pro row's is this purchase.
+//     league row's button opens LeaguePass (no B or C), a Pro row's is this
+//     purchase.
 //
 // #188 — this is a MODAL. Modals are the documented FeedbackFAB exception, so
 // there is deliberately no FeedbackFAB here.
@@ -277,7 +284,7 @@ export default function PaywallScreen({ navigation, route }: any) {
   const config: PaywallConfig | undefined = configQuery.data;
   // League pass upsell (D-290): every input, decided in utils/leagueUpsell.
   const upsell = useLeagueUpsell(config);
-  // At most one upsell page per paywall visit (D can't follow B or C).
+  // D can't follow B or C in the same visit (D-292).
   const upsellShown = useRef(false);
   // One step at a time: a second tap while a step opens does nothing.
   const stepping = useRef(false);
@@ -401,7 +408,8 @@ export default function PaywallScreen({ navigation, route }: any) {
       return;
     }
     if (!selected || busy || !userId || stepping.current) return;
-    // D-290 B / C: empty with the flags off, so no await is added.
+    // D-290 B / C (page A's Pro rows too, D-292): empty with the flags off,
+  // so no await is added.
     let purchaseSource = source;
     if (upsell.preOrder.length > 0) {
       stepping.current = true;

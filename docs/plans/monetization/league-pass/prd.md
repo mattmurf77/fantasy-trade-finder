@@ -129,6 +129,10 @@ none, and more ranked managers per league.
   `monetize.lp_upsell_plans` shows the pass as a third plan row; the row only opens the
   league pass page, where a league is picked before any price or Subscribe. The paywall
   without that flag keeps R30 ([upsell scope](../league-pass-upsell/scope.md)).
+  Update, owner 2026-12-01 (D-292): page A is now the default paywall (its flag is on by
+  default), so this exception applies to most paywall views, not a test. The old
+  paywall, which keeps R30, shows only with that flag off or when the upsell gate is
+  closed. Whether the exception is acceptable as the default is open (D-292, item 3).
 - **R42.** (Operator, 2026-11-25: "existing pro users need the option to purchase a
   league pass".) A Pro user who is not already a pass buyer can buy a pass from Settings
   › Subscription, whether or not a leaguemate's pass covers them. Holding Pro from another

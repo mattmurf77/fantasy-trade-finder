@@ -1,4 +1,4 @@
-"""League pass upsell test pages (D-290, flags `monetize.lp_upsell_*`, dark)
+"""League pass upsell pages (D-290, flags `monetize.lp_upsell_*`, on by default since D-292)
 — taxonomy registration.
 
 Two new client events, registered in the SAME commit as their emitters
