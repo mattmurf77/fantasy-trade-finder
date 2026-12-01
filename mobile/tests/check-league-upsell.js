@@ -22,7 +22,10 @@
 //   - a flag's default that differs between config/features.json and the
 //     app's baked first-paint defaults (a paint flip on first boot);
 //   - a page shown twice to one user, or once per device instead of per user;
-//   - an approved string edited in place of a new key (`mon.pay.b1` stays).
+//   - an approved string edited in place of a new key (`mon.pay.b1` stays);
+//   - page A's Founder price rows (D-293) shown outside the club window, for
+//     the league row, or without a scheduled price; their words or date
+//     drifting from the old paywall's; the Founding GMs block on page A.
 //
 // HOW. It TRANSPILES AND EXECUTES the pure module (utils/leagueUpsell.ts),
 // the copy module and the hand-off (state/leagueUpsell.ts) under plain node
@@ -597,12 +600,13 @@ check('7a. [executed] page A: headline, the lead-in, the four bullets (mon.up.b1
   eq(textOf(byId(t, 'paywall-three-plans-free-line')), 'FREE-LINE', 'the free line as passed');
 });
 
-check('7b. [shape] page A omits, by D-290, the disclosure, mon.lock.free, the Founding GMs block, the per-month sub line, the Founder comparison and the league pass link; it has no purchase, restore or query of its own', () => {
+check('7b. [shape] page A omits, by D-290, the disclosure, mon.lock.free, the Founding GMs block (still off by D-293), the per-month sub line and the league pass link; the Founder comparison only as the paywall passes it (D-293: no window, date or price logic of its own); no purchase, restore or query of its own', () => {
   const s = strip(read('components/PaywallThreePlans.tsx'));
   for (const [re, what] of [
     [/disclosure|paywall-disclosure/, 'the disclosure() billing sentence'],
     [/mon\.lock\.free/, 'mon.lock.free'],
-    [/mon\.club|FOUNDER|founder/i, 'the Founding GMs block / Founder comparison'],
+    [/mon\.club|mon\.pay\.founder|FOUNDER_TAG|FOUNDER_LINES|paywall-club|Founding|flare/, 'the Founding GMs block'],
+    [/founderComparison\(|clubWindowOpen|closes_at|toLocaleDateString|scheduled_us_price|Date\(/, 'its own window, date or scheduled-price logic'],
     [/annualSub|annualSubLine|per.?month/i, 'the annual per-month sub line'],
     [/LeaguePassPaywallEntry|mon\.lp\.entry/, 'the league pass link'],
     [/purchasePackage|restorePurchases|useQuery|api\/purchases|api\/billing/, 'a purchase, restore or request'],
@@ -617,6 +621,9 @@ check('7b. [shape] page A omits, by D-290, the disclosure, mon.lock.free, the Fo
   assert(/navigation\.navigate\('LeaguePass', \{ source: UPSELL_SOURCE\.plans \}\);/.test(p), 'the league row opens LeaguePass');
   assert(/headline=\{headlineFor\(source, kind\)\}/.test(p) && /body=\{body\}/.test(p) && /otherLeagueLine=\{<LeaguePassOtherLeagueLine \/>\}/.test(p), 'the source lines and R26 stay');
   assert(/rows\.push\(\{ id: leagueId, title: LEAGUE_PLAN_TITLE, sub: MON\['mon\.up\.lp\.sub'\], price: pricePerPeriod\('annual', leaguePrice\) \}\);/.test(p), 'the league row from StoreKit / config');
+  // D-293: page A gets the old paywall's comparison value, never for the league row.
+  assert(/founderPair=\{leagueOn \? null : founderPair\}/.test(p), 'page A\'s rows: the shared value, null with the league row selected');
+  eq((p.match(/founderPair=/g) || []).length, 1, 'one founderPair prop (page A only)');
   // The control paywall keeps its disclosure pins (check-paywall 12 and check-paywall-gate 4h run unchanged).
   eq((p.match(/testID="paywall-disclosure"/g) || []).length, 1, 'the control disclosure stays, once');
 });
@@ -638,6 +645,91 @@ check('7c. text fits at 375 / 390 / 393 pt: each plan title beside a US price (1
     const s = strip(read(rel));
     assert(/planLeft: \{ flex: 1, minWidth: 0/.test(s) && /price: \{ flexShrink: 0, textAlign: 'right' \}/.test(s), `${rel}: the title shrinks, the price never does`);
   }
+});
+
+check('7c2. text fits at 375 / 390 / 393 / 402 pt: page A\'s two Founder rows (D-293), each label beside its value on one line; a longer label wraps, the value never does', () => {
+  // Advance widths (pt) measured 2026-12-01 the same way as 7c, from the
+  // installed Archivo Regular: labels at 13 (bodySm), the Founder price at
+  // 14 (body), the scheduled price at 13 (bodySm). "Dec 31, 2027" is the
+  // widest date the short US format can give.
+  const ROWS = [
+    ['Founder price', 80.0, '$24.99/year', 73.9],
+    ['Founder price', 80.0, '$4.99/month', 78.9],
+    ['New subscribers from Jan 2, 2027', 195.6, '$34.99/year', 68.7],
+    ['New subscribers from Jan 2, 2027', 195.6, '$6.99/month', 73.5],
+    ['New subscribers from Dec 31, 2027', 204.2, '$34.99/month', 80.7],
+  ];
+  for (const screen of [375, 390, 393, 402]) {
+    const rowInner = screen - 2 * 16 - 8; // page padding, gap (the rows have no side padding)
+    for (const [l, lw, v, vw] of ROWS) assert(lw + vw <= rowInner, `${screen}pt: "${l}" + "${v}" = ${lw + vw} > ${rowInner}`);
+  }
+  const s = strip(read('components/PaywallThreePlans.tsx'));
+  assert(/kvLabel: \{ flex: 1, minWidth: 0 \}/.test(s) && /kvValue: \{ flexShrink: 0, textAlign: 'right' \}/.test(s), 'the label shrinks, the value never does');
+});
+
+check('7d. [executed] page A\'s Founder rows (D-293): under the plan rows, above the free line; two label/value rows with a hairline each; the value is never data-lg (the plan rows keep the largest price); the scheduled price dim and struck through; one accessible element with the old paywall\'s label; no Founding GMs block; with no pair, nothing and no gap', () => {
+  const A = loadThree().default;
+  const pair = { founderPrice: '$24.99/year', date: 'Jan 2, 2027', nextPrice: '$34.99/year' };
+  const t = renderTree(A(Object.assign({}, THREE, { founderPair: pair, freeLine: 'FREE-LINE' })));
+  const cmp = byId(t, 'paywall-founder-comparison');
+  assert(cmp, 'the rows render');
+  eq(cmp.props.accessible, true, 'one accessible element');
+  eq(cmp.props.accessibilityLabel, 'Founder price: $24.99/year. New subscribers from Jan 2, 2027: $34.99/year.', 'the old paywall\'s spoken label');
+  eq(cmp.props.accessibilityLabel, copy.founderComparisonA11y(pair.founderPrice, pair.date, pair.nextPrice), 'built by the shared helper');
+  const rows = findAll(cmp, (x) => x.type === 'View' && x.props.style && x.props.style.borderTopWidth === 1);
+  eq(rows.length, 2, 'two rows, a hairline above each');
+  for (const r of rows) {
+    eq(r.props.style.flexDirection, 'row', 'label and value side by side');
+    eq(!!r.props.accessible, false, 'the rows are not read one by one');
+  }
+  const cells = (r) => findAll(r, (x) => x.type === 'ChalkText');
+  const [l1, v1] = cells(rows[0]);
+  const [l2, v2] = cells(rows[1]);
+  eq(JSON.stringify([textOf(l1), textOf(v1), textOf(l2), textOf(v2)]),
+    JSON.stringify(['Founder price', '$24.99/year', 'New subscribers from Jan 2, 2027', '$34.99/year']), 'the two labels and the two prices, in that order');
+  for (const l of [l1, l2]) eq(l.props.variant, 'bodySm', 'labels in the small dim text');
+  for (const v of [v1, v2]) assert(v.props.variant !== 'dataLg' && v.props.variant !== 'display', 'a value is not the largest price text');
+  eq(findAll(t, (x) => x.type === 'ChalkText' && x.props.variant === 'dataLg').length, 3, 'data-lg only in the three plan rows');
+  const st = [].concat(v2.props.style).reduce((a, x) => Object.assign(a, x), {});
+  eq(st.textDecorationLine, 'line-through', 'the scheduled price is struck through');
+  eq(st.color, tokens.dim, 'the scheduled price is dim');
+  // The fake theme answers 1 for every token, so read which one it is.
+  assert(/scheduledPrice: \{ color: chalk\.dim, textDecorationLine: 'line-through' \}/.test(strip(read('components/PaywallThreePlans.tsx'))),
+    'the scheduled price uses the old paywall\'s style (chalk.dim, line-through)');
+  const fst = [].concat(v1.props.style || []).reduce((a, x) => Object.assign(a, x), {});
+  assert(fst.textDecorationLine !== 'line-through', 'the Founder price is not struck through');
+  // Order inside the group: plan rows, the comparison, the free line, the button.
+  const group = byId(t, 'paywall-three-plans');
+  const kids = [].concat(group.props.children).flat(Infinity).filter((x) => x && typeof x === 'object');
+  const at = (pred) => kids.findIndex(pred);
+  const iPlans = at((x) => x.props.accessibilityRole === 'radiogroup');
+  const iCmp = at((x) => x.props.testID === 'paywall-founder-comparison');
+  const iFree = at((x) => x.props.testID === 'paywall-three-plans-free-line');
+  assert(iPlans >= 0 && iPlans < iCmp && iCmp < iFree, `order: plans ${iPlans}, rows ${iCmp}, free line ${iFree}`);
+  // The Founding GMs block stays off page A.
+  const txt = textOf(t);
+  for (const w of [copy.FOUNDER_TAG, copy.MON['mon.club.join'], copy.MON['mon.pay.founder.price'], copy.MON['mon.pay.founder.new'],
+    copy.MON['mon.pay.founder.keep'], copy.MON['mon.pay.founder.lapse']]) assert(!txt.includes(w), `page A shows "${w}"`);
+  // No pair: no element and nothing in its place.
+  const none = JSON.stringify(renderTree(A(Object.assign({}, THREE, { founderPair: null }))));
+  eq(none, JSON.stringify(renderTree(A(THREE))), 'null renders exactly what no pair renders');
+  assert(!none.includes('paywall-founder-comparison'), 'no rows');
+});
+
+check('7e. [shape + executed] one source for the comparison\'s words and date (D-293): the labels and the spoken label come from copy/monetization helpers that give the old paywall\'s words verbatim; neither layout spells them; the date is formatted once, in PaywallScreen, and both layouts read the same founderPair', () => {
+  eq(copy.FOUNDER_PRICE_LABEL, 'Founder price', 'label 1 verbatim');
+  eq(copy.newSubscribersLabel('Jan 2, 2027'), 'New subscribers from Jan 2, 2027', 'label 2 verbatim');
+  eq(copy.founderComparisonA11y('A', 'D', 'B'), 'Founder price: A. New subscribers from D: B.', 'the spoken label verbatim');
+  for (const rel of ['screens/PaywallScreen.tsx', 'components/PaywallThreePlans.tsx']) {
+    const s = strip(read(rel));
+    assert(!/Founder price|New subscribers/.test(s), `${rel} spells a label itself`);
+    for (const h of ['FOUNDER_PRICE_LABEL', 'newSubscribersLabel(', 'founderComparisonA11y(']) assert(s.includes(h), `${rel} does not use ${h}`);
+  }
+  const p = strip(read('screens/PaywallScreen.tsx'));
+  eq((p.match(/toLocaleDateString/g) || []).length, 1, 'the date formatted once');
+  assert(/const founderPair: FounderPair \| null = selected && nextPrice && nextDate/.test(p), 'one founderPair from the selected plan, the comparison and the date');
+  assert(/\{founderPair \? \(\s*<View\s+style=\{styles\.pricePair\}/.test(p), 'the old paywall\'s pair reads founderPair');
+  eq((p.match(/founderComparison\(/g) || []).length, 1, 'founderComparison called once');
 });
 
 // ═══ 8. the default flow, EXECUTED: the real PaywallScreen + the real ═════
@@ -700,8 +792,15 @@ const DEFAULT_FLAGS = { 'monetize.paywall': true, 'monetize.league_pass': true,
   'monetize.lp_upsell_plans': true, 'monetize.lp_upsell_who': true, 'monetize.lp_upsell_free': true, 'monetize.lp_upsell_after': true };
 
 // `choice` is what the step page (B or C) answers: 'pro' | 'league' | null (a close).
+// `founder` adds the club window's data (D-293): the config's `closes_at`
+// and scheduled prices (`scheduled: 'none'` leaves them out), and StoreKit
+// packages in USD at the Founder price (`storekit: 'none'` leaves that out).
+const FOUNDER_CONFIG = (closesAt, scheduled) => Object.assign({}, CONFIG, {
+  club: { closes_at: closesAt },
+  products: CONFIG.products.map((p) => Object.assign({}, p, scheduled ? { scheduled_us_price: p.period === 'annual' ? '$34.99' : '$6.99' } : {})),
+});
 function mountDefault({ flags = {}, leagueFree = false, leagues = [{ league_id: 'L1' }], storage = makeStorage(),
-  choice = 'pro', club = false, welcome = false } = {}) {
+  choice = 'pro', club = false, welcome = false, founder = null } = {}) {
   const F = Object.assign({}, DEFAULT_FLAGS, flags);
   const React = fakeReact();
   const queries = [];
@@ -720,11 +819,12 @@ function mountDefault({ flags = {}, leagueFree = false, leagues = [{ league_id: 
     PurchaseIdentityError: class PurchaseIdentityError extends Error {}, purchasesReady: () => true,
     restorePurchases: async () => ({}), whenIdentityReady: async () => {},
   };
+  const usd = (price) => (founder && founder.storekit !== 'none' ? { price, currencyCode: 'USD' } : {});
   const DATA = {
-    'paywall-config': CONFIG,
+    'paywall-config': founder ? FOUNDER_CONFIG(founder.closesAt || FUTURE, founder.scheduled !== 'none') : CONFIG,
     'paywall-offerings': { current: { availablePackages: [
-      { identifier: '$rc_annual', product: { identifier: 'ftf_pro_annual', priceString: '$24.99' } },
-      { identifier: '$rc_monthly', product: { identifier: 'ftf_pro_monthly', priceString: '$4.99' } }] } },
+      { identifier: '$rc_annual', product: Object.assign({ identifier: 'ftf_pro_annual', priceString: '$24.99' }, usd(24.99)) },
+      { identifier: '$rc_monthly', product: Object.assign({ identifier: 'ftf_pro_monthly', priceString: '$4.99' }, usd(4.99)) }] } },
     'paywall-intro-eligibility': {},
     'league-upsell-offering': { availablePackages: [{ product: { identifier: 'ftf_league_annual', priceString: '$99.99' } }] },
     'league-upsell-eligibility': { ftf_league_annual: leagueFree },
@@ -936,6 +1036,40 @@ check('8g. [executed] the old paywall stays, unchanged, with all four flags off 
     eq(JSON.stringify(m.purchaseSources('paywall_purchase_completed')), '["settings"]', `${name}: the entry source`);
     assert(m.calls.some(([k]) => k === 'goBack'), `${name}: closes as today`);
   }
+});
+
+check('8h. [executed] page A\'s Founder rows follow the old paywall\'s conditions (D-293): in the club window with a scheduled price, for the selected Pro plan (Annual, then Monthly); none for the league row, outside the window, past the cut-off, or with no comparison; the same value the old paywall shows', async () => {
+  const ANNUAL = { founderPrice: '$24.99/year', date: 'Dec 1, 2027', nextPrice: '$34.99/year' };
+  const MONTHLY = { founderPrice: '$4.99/month', date: 'Dec 1, 2027', nextPrice: '$6.99/month' };
+  const pairOf = (m) => JSON.stringify(m.tree.props.founderPair === undefined ? 'missing' : m.tree.props.founderPair);
+  let m = mountDefault({ club: true, founder: {} });
+  assert(m.isA(), 'page A');
+  eq(pairOf(m), JSON.stringify(ANNUAL), 'window open, Annual selected');
+  m.tree.props.onSelect('ftf_pro_monthly');
+  m.render();
+  eq(pairOf(m), JSON.stringify(MONTHLY), 'Monthly selected: the rows follow');
+  m.tree.props.onSelect('ftf_league_annual');
+  m.render();
+  eq(m.tree.props.selectedId, 'ftf_league_annual', 'the league row selected');
+  eq(pairOf(m), 'null', 'the league row: no rows');
+  m.tree.props.onSelect('ftf_pro_annual');
+  m.render();
+  eq(pairOf(m), JSON.stringify(ANNUAL), 'back on Annual: the rows again');
+  m = mountDefault({ club: false, founder: {} });
+  eq(pairOf(m), 'null', 'window closed: no rows');
+  m = mountDefault({ club: true, founder: { closesAt: PAST } });
+  eq(pairOf(m), 'null', 'past the cut-off: no rows');
+  m = mountDefault({ club: true, founder: { scheduled: 'none' } });
+  eq(pairOf(m), 'null', 'founderComparison null (no scheduled price): no rows');
+  m = mountDefault({ club: true, founder: { storekit: 'none' } });
+  eq(pairOf(m), 'null', 'founderComparison null (no StoreKit USD price): no rows');
+  // The old paywall, same data: its pair says what page A's rows say.
+  const old = mountDefault({ club: true, founder: {}, flags: { 'monetize.lp_upsell_plans': false } });
+  assert(!old.isA(), 'the old paywall');
+  const cmp = byId(old.tree, 'paywall-founder-comparison');
+  assert(cmp, 'the old paywall\'s comparison');
+  eq(cmp.props.accessibilityLabel, copy.founderComparisonA11y(ANNUAL.founderPrice, ANNUAL.date, ANNUAL.nextPrice), 'the same prices, date and words as page A');
+  assert(byId(old.tree, 'paywall-club'), 'the old paywall keeps its Founding GMs block');
 });
 
 // ── run ───────────────────────────────────────────────────────────────────

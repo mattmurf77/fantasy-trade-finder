@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import ChalkText from './chalkline/Text';
 import { Button, Icon } from './chalkline';
 import { chalk, ice, ink, radii, space } from '../theme/chalkline';
-import { MON } from '../copy/monetization';
+import { FOUNDER_PRICE_LABEL, MON, founderComparisonA11y, newSubscribersLabel } from '../copy/monetization';
 
 // PAGE A of the league pass upsell (flag `monetize.lp_upsell_plans`, on by
 // default since D-292; D-290): the paywall as ONE centred group, scrolling when taller than
@@ -18,12 +18,14 @@ import { MON } from '../copy/monetization';
 // invitee board line, the R26 other-league line), `mon.pay.value`, four
 // bullets (`mon.up.b1`, `mon.pay.b2`, `mon.pay.b3`, `mon.up.b4`), the plan
 // radio rows (Pro Annual, Pro Monthly, Fleeced League Pass with "Your whole
-// league"), the free-month line for the selected row (the caller passes it
-// only when StoreKit confirmed it), one button, the four links.
+// league"), the Founder price comparison as two label/value rows (D-293; the
+// caller passes it only in the club window, for a selected Pro plan with a
+// scheduled price), the free-month line for the selected row (the caller
+// passes it only when StoreKit confirmed it), one button, the four links.
 //
 // NOT shown, by D-290 (the owner's approved page): `mon.lock.free`, the
-// Founding GMs block, the annual per-month sub line, the Founder price
-// comparison and repeated price, the `disclosure()` billing sentence, and
+// Founding GMs block (D-293 keeps it off), the annual per-month sub line,
+// the repeated price, the `disclosure()` billing sentence, and
 // the league pass link (the third row replaces it). The plan row for the
 // pass is an exception to league pass PRD R30 for this page; the row
 // only opens the league pass page, where a league is picked before any price
@@ -38,6 +40,17 @@ export interface ThreePlansRow {
   sub?: string | null;
 }
 
+/** The Founder price comparison for the selected Pro plan (D-293). Built
+ *  once by PaywallScreen for both layouts. */
+export interface FounderPair {
+  /** The selected plan's price per period, e.g. "$24.99/year". */
+  founderPrice: string;
+  /** The config's `closes_at`, formatted once by PaywallScreen. */
+  date: string;
+  /** The scheduled price per period, e.g. "$34.99/year". */
+  nextPrice: string;
+}
+
 export interface PaywallThreePlansProps {
   invitee: string | null;
   headline: string;
@@ -48,6 +61,8 @@ export interface PaywallThreePlansProps {
   rows: ThreePlansRow[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** The Founder price comparison, or null (no rows, no gap). */
+  founderPair?: FounderPair | null;
   /** The selected row's free-month line, or null (the paid state). */
   freeLine: string | null;
   ctaLabel: string;
@@ -155,6 +170,23 @@ export default function PaywallThreePlans(p: PaywallThreePlansProps) {
           </View>
         ) : null}
 
+        {p.founderPair ? (
+          <View
+            testID="paywall-founder-comparison"
+            accessible
+            accessibilityLabel={founderComparisonA11y(p.founderPair.founderPrice, p.founderPair.date, p.founderPair.nextPrice)}
+          >
+            <View style={styles.kvRow}>
+              <ChalkText variant="bodySm" style={styles.kvLabel}>{FOUNDER_PRICE_LABEL}</ChalkText>
+              <ChalkText variant="body" style={styles.kvValue}>{p.founderPair.founderPrice}</ChalkText>
+            </View>
+            <View style={styles.kvRow}>
+              <ChalkText variant="bodySm" style={styles.kvLabel}>{newSubscribersLabel(p.founderPair.date)}</ChalkText>
+              <ChalkText variant="bodySm" style={[styles.kvValue, styles.scheduledPrice]}>{p.founderPair.nextPrice}</ChalkText>
+            </View>
+          </View>
+        ) : null}
+
         {p.freeLine ? (
           <ChalkText variant="bodySm" style={styles.freeLine} testID="paywall-three-plans-free-line">
             {p.freeLine}
@@ -249,6 +281,20 @@ const styles = StyleSheet.create({
   planRowActive: { borderColor: ice.base },
   planLeft: { flex: 1, minWidth: 0, gap: 2 },
   price: { flexShrink: 0, textAlign: 'right' },
+  // The label/value row of pages C and D (LeagueUpsellScreen kvRow).
+  kvRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 44,
+    paddingVertical: space.sm,
+    borderTopWidth: 1,
+    borderTopColor: ink.line,
+  },
+  kvLabel: { flex: 1, minWidth: 0 },
+  kvValue: { flexShrink: 0, textAlign: 'right' },
+  // The old paywall's scheduled price (PaywallScreen scheduledPrice).
+  scheduledPrice: { color: chalk.dim, textDecorationLine: 'line-through' },
   freeLine: { color: chalk.base },
   linkRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center' },
   linkHit: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.xs },
