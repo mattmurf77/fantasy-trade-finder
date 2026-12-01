@@ -5,6 +5,7 @@
 - **Pin:** `test_existing_metric_numbers_are_unchanged` also passes against the merge base's `experiments.py` (`5be7aa73`).
 - **Sabotage, red then restored (5):** props filter dropped → 18 red; denominator back to assigned units → 10 red; `monetization` out of `RESERVED_LAYERS` → 9 red (incl. `test_calibration_tester_overlay::test_operator_layer_is_reserved_seeded_and_matches_the_database_list`); out of `EXPERIMENT_LAYERS` → 6 red (same equality test); guard removed → 16 red.
 - **Not verified:** anything in the app or on Render (the app-side identity and timing traces are read, not run); no experiment created anywhere.
+- **Round 2 (review fixes, `72db7c32`):** exposures bounded by the version's `ended_at`; App Review seats left out of the purchase population; a non-primary metric's banner also flags a below-minimum population; guard test for `flags: {}` in every arm. `test_league_upsell_experiment.py` **61 passed**; the same 27-file targeted set **868 passed** (only `experiments.py`, the test file and docs changed, so the full suite was not re-run). Each fix reverted alone → exactly one red: `test_a_later_versions_exposures_stay_out_of_an_ended_version`, `test_review_seats_are_left_out_of_the_purchase_score`, `test_a_non_primary_metric_below_the_minimum_says_so`, `test_guard_refuses_empty_flags_in_every_arm`.
 
 ## 2026-11-30 — League pass upsell test pages (D-290), branch `feat/league-pass-upsell-test`
 

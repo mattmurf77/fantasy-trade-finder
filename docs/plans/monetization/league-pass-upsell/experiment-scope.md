@@ -13,7 +13,7 @@ The experiment tool can now hold the upsell test and score purchases. Nothing in
 | Purchase metrics | `experiments.METRIC_CATALOG`, `_PURCHASE_SOURCES` | `pro_purchase_rate`, `league_pass_purchase_rate`, `purchase_rate`: an `entitlement_granted` row whose `props.source` is in the metric's set. |
 | Exposed population | `experiments._exposed_success`, `readout` | These three are scored on exposed units (below). Every other metric scores exactly as before. |
 | Validation guard | `experiments.validate_spec` | `exposure_metric_requires_same_flag_keys`: a purchase-metric primary needs the same non-empty `client_config.flags` key set in every arm, control included. Runs at create, revise and launch. |
-| Any metric | `readout(key, version, metric=None)`, `GET …/readout?metric=` | Default the primary. Unknown → 400 `metric_unknown` (the existing shape). A non-primary metric gets numbers, `verdict: null` and a `banner` saying why. |
+| Any metric | `readout(key, version, metric=None)`, `GET …/readout?metric=` | Default the primary. Unknown → 400 `metric_unknown` (the existing shape). A non-primary metric gets numbers, `verdict: null` and a `banner` saying why, which also says so when the population is below the minimum. |
 | Draft spec | [experiment-spec.json](experiment-spec.json) | Ready to post. Not posted. |
 
 ## The purchase metrics
@@ -35,8 +35,9 @@ Never counted:
 
 ## Scored on exposed units
 
-- **Population** of an arm: its assigned units (this key and version) that have an `experiment_exposed` row whose `props.experiment` is this key and whose `props.variant` is the unit's assigned variant, at or after the unit's assignment. The response still gives `assigned` per arm.
-- **Success:** an `entitlement_granted` row with a matching source at or after that unit's first exposure.
+- **Population** of an arm: its assigned units (this key and version) that have an `experiment_exposed` row whose `props.experiment` is this key and whose `props.variant` is the unit's assigned variant, at or after the unit's assignment and, once the version has ended, no later than its `ended_at` (written on the move to `stopped`). The row carries no version, so without that bound a later version's exposures under the same key would join an earlier version's population or its mismatch count. The response still gives `assigned` per arm.
+- **App Review seats** (`review_world.is_review_id`) are left out of `assigned` and `n` for these metrics. The review account is a verified user (`server.py:35567` writes `users.verified_at`), so it is assigned like anyone, and App Review buys each product in the sandbox, which is what these metrics count. Its assignment and flag delivery are unchanged; assignment-scored metrics still count it.
+- **Success:** an `entitlement_granted` row with a matching source at or after that unit's first exposure. The success window has no end: a purchase after the version ended, by a unit exposed during it, still counts.
 - **Reads:** the assignments, then each of the two event types once (from a coarse time floor), matched in Python. No query per unit.
 - **SRM** runs on the population the test uses (exposed counts), and SRM red suppresses the verdict as before.
 - **No fallback to assignment.** An arm with no exposed units is named in `banner` ("No exposed units for arm(s) …") and the verdict is suppressed.
@@ -106,13 +107,16 @@ Conclusion: the scoring works. A user whose app has no account overlay that laun
 
 Consequences for reading the results: a lapsed subscriber who buys the same product again is not counted (so the metric is "first purchase of this product"); a TestFlight tester in the experiment adds sandbox purchases to their arm, and nothing on the event marks them (its props are exactly the three; the ledger's `subscription_events.payload.environment` does); a free-month start is a start, not a payment, and a cancellation in the free month is not seen. These are in the readout's `exposure_note` too.
 
+The league pass covers a whole league, and the test assigns users, not leagues. A pass bought in one arm takes that buyer's league mates out of the market in every arm. At small numbers this cannot be measured, so only large differences mean anything.
+
 ## Before launch (not part of this change)
 
-1. `monetize.paywall` and `monetize.league_pass` are false in `config/features.json`. The upsell gate needs both (`utils/leagueUpsell.ts:97`); the spec does not overlay them.
-2. The D-290 open items 1-5 (wording review, page A's disclosure, R30, page C's "free", page D after the welcome).
-3. A build that ships the pages, and its version as `app_version_gte` if the owner wants a floor (it silences the stamp; see above).
-4. Post the spec (`POST /api/admin/experiments`), then launch (`/transition` to `running`). Read with `GET …/readout` and `?metric=pro_purchase_rate`, `?metric=purchase_rate`.
-5. The `monetization` salt is derived at the first boot that sees the layer, from `EXPERIMENT_SALT_KEY` if it is set then (`database._layer_salt`). `reseed-layers` cannot change it later, because other layers already hold assignments. Whether the key is set on Render was not checked (production is not read in this change).
+1. The upsell gate needs `monetize.paywall` and `monetize.league_pass` on (`utils/leagueUpsell.ts:97`); the spec does not overlay them. Their defaults in `config/features.json` are false, but production can set flags through `FTF_FLAGS`, so the live values are whatever `GET /api/feature-flags` reports. Read it before launch.
+2. The App Review account is a verified user, so it is assigned to an arm like anyone else, and a reviewer has a four-in-five chance of seeing a test page. Its purchases are left out of the score. Whether a reviewer should see a test page is the owner's call at launch.
+3. The D-290 open items 1-5 (wording review, page A's disclosure, R30, page C's "free", page D after the welcome).
+4. A build that ships the pages, and its version as `app_version_gte` if the owner wants a floor (it silences the stamp; see above).
+5. Post the spec (`POST /api/admin/experiments`), then launch (`/transition` to `running`). Read with `GET …/readout` and `?metric=pro_purchase_rate`, `?metric=purchase_rate`.
+6. The `monetization` salt is derived at the first boot that sees the layer, from `EXPERIMENT_SALT_KEY` if it is set then (`database._layer_salt`). `reseed-layers` cannot change it later, because other layers already hold assignments. Whether the key is set on Render was not checked (production is not read in this change).
 
 ---
 
@@ -129,7 +133,7 @@ Consequences for reading the results: a lapsed subscriber who buys the same prod
 ## 3. Evidence scope
 
 - [ ] **Structural guard:** n/a, no mobile change.
-- [x] **Unit tests:** `backend/tests/test_league_upsell_experiment.py` (57 tests): the layer (both lists, the boot seed beside six stored salts, launch beside full-range rollouts in all six other layers); the metrics and the exposed population; malformed props; ordering; version and variant matching; SRM on the exposed population; no-exposure arms; the existing-metric pin; `?metric=`; the guard; the draft spec; the identity trace end to end; the `entitlement_granted` limits.
+- [x] **Unit tests:** `backend/tests/test_league_upsell_experiment.py` (61 tests): the layer (both lists, the boot seed beside six stored salts, launch beside full-range rollouts in all six other layers); the metrics and the exposed population; malformed props; ordering; version and variant matching, including a later version's exposures kept out of an ended one; App Review seats left out; SRM on the exposed population; no-exposure arms; the existing-metric pin; `?metric=` (and its below-minimum line); the guard (including `flags: {}` in every arm); the draft spec; the identity trace end to end; the `entitlement_granted` limits.
 - [x] **Code-walk proof:** the three traces above.
 - [ ] **Manual TestFlight checklist — WAIVED:** backend only; nothing is launched. The launch steps are listed above for the operator.
 - `testID`s added/renamed: none.
