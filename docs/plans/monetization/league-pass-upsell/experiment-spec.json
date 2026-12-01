@@ -1,0 +1,34 @@
+{
+  "key": "league_pass_upsell",
+  "layer": "monetization",
+  "unit_type": "account",
+  "bucket_start": 0,
+  "bucket_end": 10000,
+  "targeting": {"verified": true},
+  "variants": [
+    {"name": "control", "weight_bp": 2000,
+     "client_config": {"flags": {"monetize.lp_upsell_plans": false, "monetize.lp_upsell_who": false,
+                                 "monetize.lp_upsell_free": false, "monetize.lp_upsell_after": false}}},
+    {"name": "plans", "weight_bp": 2000,
+     "client_config": {"flags": {"monetize.lp_upsell_plans": true, "monetize.lp_upsell_who": false,
+                                 "monetize.lp_upsell_free": false, "monetize.lp_upsell_after": false}}},
+    {"name": "who", "weight_bp": 2000,
+     "client_config": {"flags": {"monetize.lp_upsell_plans": false, "monetize.lp_upsell_who": true,
+                                 "monetize.lp_upsell_free": false, "monetize.lp_upsell_after": false}}},
+    {"name": "free", "weight_bp": 2000,
+     "client_config": {"flags": {"monetize.lp_upsell_plans": false, "monetize.lp_upsell_who": false,
+                                 "monetize.lp_upsell_free": true, "monetize.lp_upsell_after": false}}},
+    {"name": "after", "weight_bp": 2000,
+     "client_config": {"flags": {"monetize.lp_upsell_plans": false, "monetize.lp_upsell_who": false,
+                                 "monetize.lp_upsell_free": false, "monetize.lp_upsell_after": true}}}
+  ],
+  "primary_metric": "league_pass_purchase_rate",
+  "guardrails": ["pro_purchase_rate", "purchase_rate"],
+  "exposure_surface": "paywall",
+  "scope": {"event_types": [
+    "paywall_viewed", "paywall_purchase_initiated", "paywall_purchase_completed",
+    "paywall_purchase_failed", "paywall_restore",
+    "league_upsell_viewed", "league_upsell_chosen"
+  ]},
+  "hypothesis": "Showing the league pass on or after the paywall (pages A, B, C, D) raises the share of people who see the paywall and buy the league pass, against today's paywall."
+}
