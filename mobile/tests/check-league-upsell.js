@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// check-league-upsell — the league pass upsell test pages (flags
-// `monetize.lp_upsell_plans | _who | _free | _after`, all dark; D-290;
+// check-league-upsell — the league pass upsell pages (flags
+// `monetize.lp_upsell_plans | _who | _free | _after`, on by default since
+// D-292, each its page's off switch; D-290; D-292;
 // docs/plans/monetization/league-pass-upsell/scope.md).
 //
 // WHY THIS EXISTS. Every failure this file pins is silent in a passing app,
@@ -13,14 +14,21 @@
 //   - a price written in code instead of StoreKit's or the config's;
 //   - a purchase or restore started from a step page (purchases stay in
 //     PaywallScreen and LeaguePassScreen);
-//   - with all four flags off, any change at all: a request, a layout, an
-//     extra await before Apple's sheet;
+//   - with all four flags off, or a session that fails the shared gate, any
+//     change at all: a request, a layout, an extra await before Apple's
+//     sheet (the old paywall stays for them);
+//   - page A shutting out B, C or D again (D-292), D after B or C in the
+//     same visit, the wrong purchase `source`;
+//   - a flag's default that differs between config/features.json and the
+//     app's baked first-paint defaults (a paint flip on first boot);
 //   - a page shown twice to one user, or once per device instead of per user;
 //   - an approved string edited in place of a new key (`mon.pay.b1` stays).
 //
 // HOW. It TRANSPILES AND EXECUTES the pure module (utils/leagueUpsell.ts),
 // the copy module and the hand-off (state/leagueUpsell.ts) under plain node
-// with throwing stubs for any import it did not expect. What it can only
+// with throwing stubs for any import it did not expect. Section 8 mounts the
+// real PaywallScreen with the real upsell state module under a small fake
+// React and taps through the default flow. What it can only
 // READ (screens' JSX, the paywall's branches) it pins structurally and says
 // so in the name ("[shape]").
 //
@@ -115,7 +123,7 @@ check('1a. the shared gate: open only with both flags, a VERIFIED session, the s
   eq(up.allLeaguesCovered([], [], NOW), false, 'no leagues is not "all covered" (handled on its own)');
 });
 
-check('1b. precedence: A replaces the paywall and suppresses B, C and D; at the tap C (confirmed === true only) before B; nothing when the gate is closed', () => {
+check('1b. precedence (D-292): A replaces the paywall and shuts out nothing; at the tap C (confirmed === true only) before B, with or without A; D unless B or C showed this visit, with or without A; nothing when the gate is closed', () => {
   eq(up.threePlansOn(true, on('plans')), true, 'A on');
   eq(up.threePlansOn(false, on('plans')), false, 'gate closed');
   eq(up.threePlansOn(true, on('who', 'free', 'after')), false, 'A off');
@@ -128,13 +136,16 @@ check('1b. precedence: A replaces the paywall and suppresses B, C and D; at the 
     eq(order(true, on('free', 'who'), unknown), '["who"]', `C+B with eligibility ${JSON.stringify(unknown)}: B only`);
   }
   eq(order(true, on('free', 'who'), true), '["free","who"]', 'C first, then B');
-  eq(order(true, on('plans', 'free', 'who'), true), '[]', 'A on: no step');
+  eq(order(true, on('plans', 'free', 'who'), true), '["free","who"]', 'A on: C then B still at the tap');
+  eq(order(true, on('plans', 'who'), false), '["who"]', 'A on, no confirmed free month: B');
+  eq(order(true, on('plans'), true), '[]', 'A alone: no step');
   eq(order(false, on('free', 'who'), true), '[]', 'gate closed');
   for (const price of [null, undefined, '']) {
     eq(order(true, on('free', 'who'), true, price), '[]', `no league price (${JSON.stringify(price)}): no page offered or claimed, the tap goes straight to the purchase`);
   }
   eq(up.afterStepAllowed(true, on('after'), false, '$X'), true, 'D');
-  eq(up.afterStepAllowed(true, on('after', 'plans'), false, '$X'), false, 'A on: no D');
+  eq(up.afterStepAllowed(true, on('after', 'plans'), false, '$X'), true, 'A on: D still');
+  eq(up.afterStepAllowed(true, on('after', 'plans', 'who', 'free'), true, '$X'), false, 'A on, B or C showed this visit: no D');
   eq(up.afterStepAllowed(true, on('after'), true, '$X'), false, 'an upsell page already showed this visit');
   eq(up.afterStepAllowed(true, on('after'), false, null), false, 'no price to show');
   eq(up.afterStepAllowed(false, on('after'), false, '$X'), false, 'gate closed');
@@ -212,21 +223,35 @@ check('2b. the header records the owner\'s wording as facts (given 2026-11-30, n
   assert(/^## D-290 /m.test(decisions), 'D-290 is recorded');
 });
 
-check('2c. the four flags are registered everywhere a flag must be, dark: FLAG_KEYS, config/features.json, and the flag fixtures; never baked into the first-paint defaults', () => {
+check('2c. the four flags are registered everywhere a flag must be and ON by default (D-292): FLAG_KEYS, config/features.json, the flag fixtures, and the app\'s baked first-paint defaults with the SAME value as config/features.json; the store lets a cached or server false win', () => {
   const ff = fs.readFileSync(path.join(REPO, 'backend', 'feature_flags.py'), 'utf8');
   const features = JSON.parse(fs.readFileSync(path.join(REPO, 'config', 'features.json'), 'utf8'));
+  const ffts = strip(read('state/useFeatureFlags.ts'));
+  const block = ffts.match(/const LAUNCHED_FLAG_DEFAULTS\s*:\s*FlagMap\s*=\s*\{([\s\S]*?)\n\};/);
+  assert(block, 'LAUNCHED_FLAG_DEFAULTS is parseable');
+  const baked = {};
+  for (const m of block[1].matchAll(/'([a-z0-9_.]+)'\s*:\s*(true|false)\s*,/g)) {
+    assert(!(m[1] in baked), `${m[1]} baked twice`);
+    baked[m[1]] = m[2] === 'true';
+  }
   for (const f of FLAGS) {
     assert(new RegExp(`^\\s*"${f.replace('.', '\\.')}",`, 'm').test(ff), `${f} in FLAG_KEYS`);
-    eq(features[f], false, `${f} in config/features.json`);
+    eq(features[f], true, `${f} in config/features.json`);
+    assert(f in baked, `${f} is baked into LAUNCHED_FLAG_DEFAULTS (a first or offline boot would paint the old paywall, then flip)`);
+    eq(baked[f], features[f], `${f}: the baked default matches config/features.json`);
     for (const fx of ['release', 'profiles-on', 'onboarding-v2', 'release-300', 'release-espn-send-off']) {
       const j = JSON.parse(fs.readFileSync(path.join(REPO, 'backend', 'tests', 'fixtures', 'flags', `${fx}.json`), 'utf8'));
-      eq(j[f], false, `${f} in fixtures/flags/${fx}.json`);
+      eq(j[f], true, `${f} in fixtures/flags/${fx}.json`);
     }
   }
-  const ffts = strip(read('state/useFeatureFlags.ts'));
-  for (const f of FLAGS) assert(!ffts.includes(f), `${f} is baked into LAUNCHED_FLAG_DEFAULTS`);
+  // A server or cached false wins over the baked true (the same store rules
+  // check-onboarding-flag-defaults 5 pins for the onboarding flags).
+  assert(/\n  flags: \{ \.\.\.LAUNCHED_FLAG_DEFAULTS \},/.test(ffts), 'the store starts from the baked defaults');
+  assert(/set\(\{ flags: \{ \.\.\.LAUNCHED_FLAG_DEFAULTS, \.\.\.\(parsed as FlagMap\) \} \}\)/.test(ffts), 'a cached map spreads over them');
+  assert(/const flags = await loadFeatureFlags\(/.test(ffts) && /set\(\{\s*flags,\s*loaded: true[,\s]/.test(ffts), 'a fetched map replaces them whole');
+  assert(/return useFeatureFlags\(\(s\) => !!s\.flags\[key\]\);/.test(ffts), 'useFlag reads the map (false is off)');
   const cfg = fs.readFileSync(path.join(REPO, 'docs', 'config-reference.md'), 'utf8');
-  for (const f of FLAGS) assert(cfg.includes(`\`${f}\``), `${f} documented in docs/config-reference.md`);
+  for (const f of FLAGS) assert(new RegExp('\\| `' + f.replace('.', '\\.') + '` \\| true \\|').test(cfg), `${f} documented as default true in docs/config-reference.md`);
 });
 
 // ═══ 3. state/leagueUpsell.ts — the claims and the hand-off, executed ═════
@@ -612,6 +637,304 @@ check('7c. text fits at 375 / 390 / 393 pt: each plan title beside a US price (1
   for (const rel of ['components/PaywallThreePlans.tsx', 'screens/LeagueUpsellScreen.tsx']) {
     const s = strip(read(rel));
     assert(/planLeft: \{ flex: 1, minWidth: 0/.test(s) && /price: \{ flexShrink: 0, textAlign: 'right' \}/.test(s), `${rel}: the title shrinks, the price never does`);
+  }
+});
+
+// ═══ 8. the default flow, EXECUTED: the real PaywallScreen + the real ═════
+// state/leagueUpsell under a small fake React (hooks keep their state across
+// renders; effects run after each render when their deps change), with the
+// four flags from a map. D-292: page A shuts out none of the others.
+function fakeReact() {
+  const slots = [];
+  let i = 0;
+  let dirty = false;
+  const effects = [];
+  const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, k) => Object.is(x, b[k]));
+  const R = {
+    createElement: (type, props, ...children) => ({ type, props: Object.assign({}, props || {}, { children: children.length <= 1 ? children[0] : children }) }),
+    Fragment: 'Fragment',
+    useState(init) {
+      const k = i++;
+      if (!(k in slots)) slots[k] = { v: typeof init === 'function' ? init() : init };
+      const s = slots[k];
+      return [s.v, (x) => { const nv = typeof x === 'function' ? x(s.v) : x; if (!Object.is(nv, s.v)) { s.v = nv; dirty = true; } }];
+    },
+    useRef(v) { const k = i++; if (!(k in slots)) slots[k] = { current: v }; return slots[k]; },
+    useMemo(fn, deps) {
+      const k = i++;
+      if (slots[k] && same(slots[k].deps, deps)) return slots[k].v;
+      slots[k] = { v: fn(), deps };
+      return slots[k].v;
+    },
+    useCallback(fn, deps) { return R.useMemo(() => fn, deps); },
+    useEffect(fn, deps) {
+      const k = i++;
+      if (slots[k] && deps && same(slots[k].deps, deps)) return;
+      slots[k] = { deps };
+      effects.push(fn);
+    },
+  };
+  R.render = (Comp, props) => {
+    for (let n = 0; n < 20; n += 1) {
+      i = 0;
+      dirty = false;
+      const out = Comp(props);
+      for (const fn of effects.splice(0)) fn();
+      if (!dirty) return out;
+    }
+    throw new Error('render loop');
+  };
+  return R;
+}
+
+const CONFIG = {
+  enabled: true,
+  dismissible: true,
+  products: [
+    { product_id: 'ftf_pro_annual', period: 'annual', display_price: '$24.99' },
+    { product_id: 'ftf_pro_monthly', period: 'monthly', display_price: '$4.99' },
+  ],
+  league_pass: { offering: 'league', products: [{ product_id: 'ftf_league_annual', display_price: '$99.99' }] },
+};
+const DEFAULT_FLAGS = { 'monetize.paywall': true, 'monetize.league_pass': true,
+  'monetize.lp_upsell_plans': true, 'monetize.lp_upsell_who': true, 'monetize.lp_upsell_free': true, 'monetize.lp_upsell_after': true };
+
+// `choice` is what the step page (B or C) answers: 'pro' | 'league' | null (a close).
+function mountDefault({ flags = {}, leagueFree = false, leagues = [{ league_id: 'L1' }], storage = makeStorage(),
+  choice = 'pro', club = false, welcome = false } = {}) {
+  const F = Object.assign({}, DEFAULT_FLAGS, flags);
+  const React = fakeReact();
+  const queries = [];
+  const events = [];
+  const buys = [];
+  const calls = [];
+  const state = { user: { user_id: 'u1' }, leagues, isDemo: false, invitedBy: null, invitedLeagueName: null };
+  const useSession = (sel) => sel(state);
+  useSession.getState = () => state;
+  const ent = { refresh: async () => {}, noteCustomerInfo() {}, loaded: true, sources: [], leaguePasses: [] };
+  const purchases = {
+    activeProFrom: () => null, checkIntroEligibility: async () => ({}), currentIdentityUserId: () => 'u1', getOfferings: async () => null,
+    getLeagueOffering: async () => null, hasProEntitlement: () => true, isIdentityReady: () => true, isPaymentPending: () => false,
+    isUserCancelled: () => false, onIdentityChange: () => () => {},
+    purchasePackage: async (pkg) => { buys.push(pkg.product.identifier); return { customerInfo: {} }; },
+    PurchaseIdentityError: class PurchaseIdentityError extends Error {}, purchasesReady: () => true,
+    restorePurchases: async () => ({}), whenIdentityReady: async () => {},
+  };
+  const DATA = {
+    'paywall-config': CONFIG,
+    'paywall-offerings': { current: { availablePackages: [
+      { identifier: '$rc_annual', product: { identifier: 'ftf_pro_annual', priceString: '$24.99' } },
+      { identifier: '$rc_monthly', product: { identifier: 'ftf_pro_monthly', priceString: '$4.99' } }] } },
+    'paywall-intro-eligibility': {},
+    'league-upsell-offering': { availablePackages: [{ product: { identifier: 'ftf_league_annual', priceString: '$99.99' } }] },
+    'league-upsell-eligibility': { ftf_league_annual: leagueFree },
+  };
+  const useQuery = ({ queryKey, enabled }) => {
+    if (enabled === false) return { isLoading: false, data: undefined };
+    if (!queries.includes(queryKey[0])) queries.push(queryKey[0]);
+    return { isLoading: false, data: DATA[queryKey[0]] };
+  };
+  const useFlag = (k) => !!F[k];
+  const subSession = { customerInfoApplies: () => true, purchasesIdentityTarget: () => 'u1', subscriptionSessionState: () => 'verified' };
+  const stateMod = load('state/leagueUpsell.ts', {
+    '@react-native-async-storage/async-storage': storage,
+    '@tanstack/react-query': { useQuery },
+    '../api/purchases': purchases,
+    './useEntitlements': { useEntitlements: (sel) => sel(ent) },
+    './useFeatureFlags': { useFlag },
+    './useSession': { useSession },
+    './subscriptionSession': subSession,
+    '../utils/leagueUpsell': up,
+  });
+  const nav = {
+    canGoBack: () => true,
+    goBack() { calls.push(['goBack']); },
+    navigate(name, params) {
+      calls.push(['navigate', name, params]);
+      if (name === 'LeagueUpsell') {
+        // The step page: mounts, the user answers, it closes.
+        setTimeout(() => {
+          stateMod.upsellStepMounted();
+          if (choice) stateMod.chooseUpsell(choice);
+          stateMod.upsellStepGone();
+        }, 0);
+      }
+    },
+    replace(name, params) { calls.push(['replace', name, params]); },
+    setOptions() {},
+  };
+  const Paywall = load('screens/PaywallScreen.tsx', {
+    react: Object.assign({ __esModule: true, default: React }, React),
+    'react-native': {
+      ActivityIndicator: 'ActivityIndicator', Linking: { openURL() {} }, Pressable: 'Pressable', ScrollView: 'ScrollView',
+      StyleSheet: { create: (x) => x }, useWindowDimensions: () => ({ height: 800, width: 390 }), View: 'View',
+    },
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    '@tanstack/react-query': { useQuery },
+    '../components/chalkline/Text': { __esModule: true, default: 'ChalkText' },
+    '../components/chalkline': { Button: 'Button', Icon: 'Icon' },
+    '../theme/chalkline': { chalk: tokens, flare: tokens, ice: tokens, ink: tokens, radii: tokens, space: tokens },
+    '../api/client': { getBaseUrl: () => 'https://api.test' },
+    '../api/billing': { getPaywallConfig: async () => CONFIG },
+    '../api/purchases': purchases,
+    '../state/useEntitlements': { useEntitlements: (sel) => sel(ent) },
+    '../state/useFeatureFlags': { useFlag },
+    '../state/useSession': { useSession, syncPurchasesIdentity() {} },
+    '../state/subscriptionSession': subSession,
+    '../state/usePaywallGate': { isUnverifiedSession: () => false, verifyThenReturn: () => { calls.push(['verify']); } },
+    '../api/events': { track: (name, props) => { events.push([name, props]); } },
+    './FounderWelcomeScreen': { claimFounderWelcome: async () => welcome, clubWindowOpen: () => club },
+    '../components/LeaguePassRows': { LeaguePassOtherLeagueLine: 'LeaguePassOtherLeagueLine', LeaguePassPaywallEntry: 'LeaguePassPaywallEntry' },
+    '../state/leagueUpsell': stateMod,
+    '../utils/leagueUpsell': up,
+    '../components/PaywallThreePlans': { __esModule: true, default: 'PaywallThreePlans' },
+    '../copy/monetization': copy,
+  }).default;
+  const props = { navigation: nav, route: { params: { source: 'settings' } } };
+  const m = { storage, queries, events, buys, calls, tree: null };
+  m.render = () => { m.tree = React.render(Paywall, props); return m.tree; };
+  m.render();
+  m.isA = () => !!m.tree && m.tree.type === 'PaywallThreePlans';
+  // A tap on the page's one button (page A's, or the old paywall's).
+  m.tap = () => {
+    if (m.isA()) return m.tree.props.onCta();
+    const btn = byId(m.tree, 'paywall-purchase-cta');
+    assert(btn, 'the old paywall\'s purchase button');
+    return btn.props.onPress();
+  };
+  m.purchaseSources = (ev) => events.filter(([n]) => n === ev).map(([, p]) => p.source);
+  m.steps = () => calls.filter(([k, n]) => k === 'navigate' && n === 'LeagueUpsell').map(([, , p]) => p.page);
+  m.replaced = (name) => calls.filter(([k, n]) => k === 'replace' && n === name).map(([, , p]) => p);
+  m.claimed = () => [...storage.m.keys()].sort();
+  return m;
+}
+const settle = (ms = 650) => new Promise((r) => setTimeout(r, ms));
+
+check('8a. [executed] the default flow, no league free month: page A renders; a tap on a Pro plan opens B; "Just me" buys that plan with no second tap, source upsell_who; no D after B; the paywall closes', async () => {
+  const m = mountDefault();
+  assert(m.isA(), 'page A is the paywall');
+  eq(JSON.stringify(m.tree.props.rows.map((r) => [r.title, r.price])),
+    JSON.stringify([['Fleeced Pro Annual', '$24.99/year'], ['Fleeced Pro Monthly', '$4.99/month'], ['Fleeced League Pass', '$99.99/year']]),
+    'three rows: title, length and price each');
+  m.tap();
+  await settle();
+  eq(JSON.stringify(m.steps()), '["who"]', 'B at the tap');
+  eq(JSON.stringify(m.buys), '["ftf_pro_annual"]', 'one purchase, the selected plan, no second tap');
+  eq(JSON.stringify(m.purchaseSources('paywall_purchase_initiated')), '["upsell_who"]', 'initiated carries B');
+  eq(JSON.stringify(m.purchaseSources('paywall_purchase_completed')), '["upsell_who"]', 'completed carries B');
+  eq(m.replaced('LeagueUpsell').length, 0, 'no D after B');
+  eq(JSON.stringify(m.claimed()), '["ftf_lp_upsell_who_shown_u1"]', 'D not claimed');
+  assert(m.calls.some(([k]) => k === 'goBack'), 'the paywall closes');
+});
+
+check('8b. [executed] the default flow with the league free month confirmed: A, then C at the tap; "Continue with" buys the plan, source upsell_free; no D after C', async () => {
+  const m = mountDefault({ leagueFree: true });
+  assert(m.isA(), 'page A');
+  assert(m.tree.props.rows.length === 3, 'three rows');
+  m.tap();
+  await settle();
+  eq(JSON.stringify(m.steps()), '["free"]', 'C, not B');
+  eq(JSON.stringify(m.buys), '["ftf_pro_annual"]', 'the purchase');
+  eq(JSON.stringify(m.purchaseSources('paywall_purchase_completed')), '["upsell_free"]', 'source upsell_free');
+  eq(m.replaced('LeagueUpsell').length, 0, 'no D after C');
+  eq(JSON.stringify(m.claimed()), '["ftf_lp_upsell_free_shown_u1"]', 'only C claimed');
+});
+
+check('8c. [executed] A then D: with B and C already used, a Pro purchase from page A keeps the entry source and ends on D (once per user); with the club open, the welcome first, D as its `then`', async () => {
+  const storage = makeStorage();
+  storage.m.set('ftf_lp_upsell_who_shown_u1', '1');
+  let m = mountDefault({ storage });
+  m.tap();
+  await settle(80);
+  eq(m.steps().length, 0, 'no step (B already shown to this user)');
+  eq(JSON.stringify(m.purchaseSources('paywall_purchase_completed')), '["settings"]', 'a Pro purchase straight from A carries the entry point');
+  eq(JSON.stringify(m.replaced('LeagueUpsell')), JSON.stringify([{ page: 'after', source: 'settings', leaguePrice: '$99.99' }]), 'D replaces the paywall');
+  m = mountDefault({ storage });
+  m.tap();
+  await settle(80);
+  eq(m.replaced('LeagueUpsell').length, 0, 'D once per user');
+  const s2 = makeStorage();
+  s2.m.set('ftf_lp_upsell_who_shown_u1', '1');
+  m = mountDefault({ storage: s2, club: true, welcome: true });
+  m.tap();
+  await settle(80);
+  const w = m.replaced('FounderWelcome');
+  eq(w.length, 1, 'the welcome');
+  eq(JSON.stringify(w[0].then), JSON.stringify({ page: 'after', source: 'settings', leaguePrice: '$99.99' }), 'D after the welcome');
+  eq(m.replaced('LeagueUpsell').length, 0, 'not D directly');
+  m = mountDefault({ flags: { 'monetize.lp_upsell_who': false, 'monetize.lp_upsell_free': false } });
+  m.tap();
+  await settle(80);
+  eq(m.replaced('LeagueUpsell').length, 1, 'A with D only: D');
+});
+
+check('8d. [executed] D is suppressed for the rest of a visit in which B showed, even after B was closed and the plan bought on a second tap', async () => {
+  const m = mountDefault({ choice: null });
+  m.tap();
+  await settle();
+  eq(JSON.stringify(m.steps()), '["who"]', 'B');
+  eq(m.buys.length, 0, 'closed: nothing bought');
+  m.render();
+  m.tap();
+  await settle(80);
+  eq(m.steps().length, 1, 'no B twice');
+  eq(JSON.stringify(m.buys), '["ftf_pro_annual"]', 'bought on the second tap');
+  eq(JSON.stringify(m.purchaseSources('paywall_purchase_completed')), '["settings"]', 'no page led to this purchase');
+  eq(m.replaced('LeagueUpsell').length, 0, 'no D in a visit where B showed');
+});
+
+check('8e. [executed] the league paths: A\'s league row goes straight to the league pass page (source upsell_plans, no B or C, nothing claimed or bought); B\'s "My league" opens it with upsell_who', async () => {
+  let m = mountDefault({ leagueFree: true });
+  m.tree.props.onSelect('ftf_league_annual');
+  m.render();
+  eq(m.tree.props.selectedId, 'ftf_league_annual', 'the league row selected');
+  m.tap();
+  await settle(80);
+  eq(JSON.stringify(m.calls.filter(([k]) => k === 'navigate')), JSON.stringify([['navigate', 'LeaguePass', { source: 'upsell_plans' }]]), 'straight to LeaguePass');
+  eq(m.buys.length + m.claimed().length, 0, 'nothing bought or claimed');
+  m = mountDefault({ choice: 'league' });
+  m.tap();
+  await settle();
+  eq(JSON.stringify(m.calls.filter(([k, n]) => k === 'navigate' && n === 'LeaguePass')), JSON.stringify([['navigate', 'LeaguePass', { source: 'upsell_who' }]]), 'B → LeaguePass');
+  eq(m.buys.length, 0, 'nothing bought');
+});
+
+check('8f. [executed] each flag alone is its page\'s off switch: A off → the old paywall, B still at its tap; B off → no step, D; C off → B even with the free month; D off → no D', async () => {
+  let m = mountDefault({ flags: { 'monetize.lp_upsell_plans': false } });
+  assert(!m.isA() && m.tree && m.tree.props.testID === 'paywall-screen', 'A off: the old paywall');
+  m.tap();
+  await settle();
+  eq(JSON.stringify(m.steps()), '["who"]', 'A off: B at the old paywall\'s tap');
+  m = mountDefault({ flags: { 'monetize.lp_upsell_who': false } });
+  m.tap();
+  await settle(80);
+  eq(m.steps().length, 0, 'B off: no step');
+  eq(m.replaced('LeagueUpsell').length, 1, 'B off: D');
+  m = mountDefault({ flags: { 'monetize.lp_upsell_free': false }, leagueFree: true });
+  m.tap();
+  await settle();
+  eq(JSON.stringify(m.steps()), '["who"]', 'C off: B');
+  const s = makeStorage();
+  s.m.set('ftf_lp_upsell_who_shown_u1', '1');
+  m = mountDefault({ flags: { 'monetize.lp_upsell_after': false }, storage: s });
+  m.tap();
+  await settle(80);
+  eq(m.replaced('LeagueUpsell').length, 0, 'D off: no D');
+  eq(m.claimed().join(), 'ftf_lp_upsell_who_shown_u1', 'D off: not claimed');
+});
+
+check('8g. [executed] the old paywall stays, unchanged, with all four flags off or when the shared gate is closed: its layout, no upsell request, no claim, the entry source, no step, no D', async () => {
+  const off = { 'monetize.lp_upsell_plans': false, 'monetize.lp_upsell_who': false, 'monetize.lp_upsell_free': false, 'monetize.lp_upsell_after': false };
+  for (const [name, opts] of [['all four off', { flags: off, leagueFree: true }], ['gate closed (no league)', { leagues: [], leagueFree: true }]]) {
+    const m = mountDefault(opts);
+    assert(!m.isA() && m.tree.props.testID === 'paywall-screen', `${name}: the old paywall`);
+    assert(!m.queries.some((q) => q.startsWith('league-upsell')), `${name}: no upsell request (${m.queries.join()})`);
+    m.tap();
+    await settle(80);
+    eq(m.steps().length + m.replaced('LeagueUpsell').length, 0, `${name}: no page`);
+    eq(m.claimed().length, 0, `${name}: nothing claimed`);
+    eq(JSON.stringify(m.purchaseSources('paywall_purchase_completed')), '["settings"]', `${name}: the entry source`);
+    assert(m.calls.some(([k]) => k === 'goBack'), `${name}: closes as today`);
   }
 });
 

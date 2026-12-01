@@ -398,7 +398,7 @@ NON_INTENT_EVENTS = frozenset({
     "paywall_purchase_completed",
     "paywall_purchase_failed",
     "paywall_restore",
-    # League pass upsell test pages (D-290, 2026-11-30), registered in the
+    # League pass upsell pages (D-290, 2026-11-30; on by default, D-292), registered in the
     # SAME commit as their emitters: league_upsell_viewed is an impression
     # of a surface the user did not ask for (the paywall_viewed class);
     # league_upsell_chosen is a choice inside the purchase funnel, which is

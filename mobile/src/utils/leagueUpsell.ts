@@ -1,5 +1,6 @@
-// League pass upsell test pages: the client's pure decisions (flags
-// `monetize.lp_upsell_plans | _who | _free | _after`, all dark; D-290,
+// League pass upsell pages: the client's pure decisions (flags
+// `monetize.lp_upsell_plans | _who | _free | _after`, all on by default since
+// D-292; each flag is its page's off switch. D-290, D-292,
 // docs/plans/monetization/league-pass-upsell/scope.md).
 //
 // ZERO RUNTIME IMPORTS, on purpose: tests/check-league-upsell.js transpiles
@@ -13,10 +14,14 @@
 //               StoreKit confirmed it for this Apple ID;
 //   after (D) — after an individual Pro purchase completed.
 //
-// PRECEDENCE (at most one upsell page per paywall visit):
-//   A on → the paywall is page A; B, C and D never show.
-//   Else, at the purchase tap: C when due, else B when due, else nothing.
-//   D only when no upsell page showed in this paywall visit.
+// PRECEDENCE (D-292: each page shows where it was drawn; A shuts out none):
+//   A on → the paywall is page A (its league row goes straight to the
+//     league pass page, no B or C).
+//   At the tap on a Pro plan (A or the old paywall): C when due, else B when
+//     due, else nothing.
+//   D after an individual Pro purchase, only when no step page (B or C)
+//     showed in this paywall visit: the same question is not asked twice
+//     within seconds.
 // "Due" includes once per user (the claim, state/leagueUpsell.ts).
 
 export type UpsellPage = 'plans' | 'who' | 'free' | 'after';
@@ -111,32 +116,33 @@ export function threePlansOn(base: boolean, flags: UpsellFlags): boolean {
 
 /** The pre-purchase pages to try, in order, before the claim (C first, only
  *  when StoreKit confirmed the league free month, strictly `=== true`; then
- *  B). Empty when A is on, when nothing applies, or when there is no league
- *  price to show: then no page is claimed and the tap goes straight to the
- *  purchase (a page opened without a price would close itself and swallow
- *  the tap and the once-per-user claim). */
+ *  B). Page A does not change this (D-292). Empty when nothing applies, or
+ *  when there is no league price to show: then no page is claimed and the
+ *  tap goes straight to the purchase (a page opened without a price would
+ *  close itself and swallow the tap and the once-per-user claim). */
 export function prePurchaseOrder(
   base: boolean,
   flags: UpsellFlags,
   leagueFreeMonthConfirmed: boolean | null | undefined,
   leaguePrice: string | null | undefined,
 ): Array<'free' | 'who'> {
-  if (!base || flags.plans === true || !leaguePrice) return [];
+  if (!base || !leaguePrice) return [];
   const out: Array<'free' | 'who'> = [];
   if (flags.free === true && leagueFreeMonthConfirmed === true) out.push('free');
   if (flags.who === true) out.push('who');
   return out;
 }
 
-/** Page D may be claimed after a Pro purchase: its flag, A off, no upsell
- *  page in this visit, and a price to show. */
+/** Page D may be claimed after a Pro purchase: its flag, no step page (B or
+ *  C) in this visit, and a price to show. Page A does not change this
+ *  (D-292). */
 export function afterStepAllowed(
   base: boolean,
   flags: UpsellFlags,
   shownThisVisit: boolean,
   leaguePrice: string | null | undefined,
 ): boolean {
-  return base && flags.after === true && flags.plans !== true && !shownThisVisit && !!leaguePrice;
+  return base && flags.after === true && !shownThisVisit && !!leaguePrice;
 }
 
 /** The once-per-user AsyncStorage key. Carries the user id, so the account

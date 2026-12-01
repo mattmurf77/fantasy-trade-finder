@@ -855,8 +855,8 @@ ALLOWED_CLIENT_EVENTS: frozenset[str] = frozenset({
     # _write_succeeded) are registered by the server PR, with their emitters.
     "fa_move_connect_shown", "fa_move_consent_shown",
     "fa_move_write_attempted", "fa_move_write_failed",
-    # ── League pass upsell test pages (flags `monetize.lp_upsell_*`, dark;
-    # D-290, 2026-11-30) ──────────────────────────────────────────────────
+    # ── League pass upsell pages (flags `monetize.lp_upsell_*`, on by default
+    # since D-292; D-290, 2026-11-30) ────────────────────────────────────
     # Addendum: docs/business/analytics/2026-11-30-league-upsell-events.md.
     # Registered in the SAME commit as the emitters (PaywallScreen.tsx and
     # LeagueUpsellScreen.tsx); both land in analytics_queries.NON_INTENT_EVENTS

@@ -7,8 +7,8 @@ import { Button, Icon } from './chalkline';
 import { chalk, ice, ink, radii, space } from '../theme/chalkline';
 import { MON } from '../copy/monetization';
 
-// PAGE A of the league pass upsell test (flag `monetize.lp_upsell_plans`,
-// dark; D-290): the paywall as ONE centred group, scrolling when taller than
+// PAGE A of the league pass upsell (flag `monetize.lp_upsell_plans`, on by
+// default since D-292; D-290): the paywall as ONE centred group, scrolling when taller than
 // the window, with the league pass as a third plan row. PaywallScreen owns
 // every state, query and handler and renders this in place of its own
 // layout only while page A is on; with the flag off this file is never
@@ -25,7 +25,7 @@ import { MON } from '../copy/monetization';
 // Founding GMs block, the annual per-month sub line, the Founder price
 // comparison and repeated price, the `disclosure()` billing sentence, and
 // the league pass link (the third row replaces it). The plan row for the
-// pass is an exception to league pass PRD R30 for this test page; the row
+// pass is an exception to league pass PRD R30 for this page; the row
 // only opens the league pass page, where a league is picked before any price
 // or Subscribe. tests/check-league-upsell.js section 7 pins all of this.
 

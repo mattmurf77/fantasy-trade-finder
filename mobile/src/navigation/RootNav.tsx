@@ -249,8 +249,8 @@ type AuthStack = {
   // paywall_purchase_* events; `mode: 'manage'` is Settings' entry (the
   // screen decides what it shows from GET /api/league-pass either way).
   LeaguePass: { source: string; mode?: 'manage' };
-  // League pass upsell steps B / C / D (flags `monetize.lp_upsell_*`, dark;
-  // D-290). Registered unconditionally; the screen self-guards. Opened only
+  // League pass upsell steps B / C / D (flags `monetize.lp_upsell_*`, on by
+  // default since D-292; D-290). Registered unconditionally; the screen self-guards. Opened only
   // by the paywall (B, C over it; D in its place) or the Founder welcome (D).
   LeagueUpsell: LeagueUpsellParams;
 };
@@ -879,7 +879,8 @@ export default function RootNav({ booted }: { booted: boolean }) {
             returns to the same card. A full-screen MODAL (no FeedbackFAB,
             #188), no swipe-dismiss: Back to my trades is the way out. */}
         {/* League pass upsell steps B / C / D (D-290; flags
-            `monetize.lp_upsell_who | _free | _after`, dark). Paywall's modal
+            `monetize.lp_upsell_who | _free | _after`, on by default since
+            D-292). Paywall's modal
             conventions: own header with the explicit ✕
             (`league-upsell.close`), no FeedbackFAB (#188), self-guards on
             its flag, the session and StoreKit's free month (C). No deep

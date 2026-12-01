@@ -2604,8 +2604,11 @@ function mountPaywall({ state, rcId, ready = false, ctl = { rcId, ready }, plan 
     // components (self-gated on monetize.league_pass), inert here.
     '../components/LeaguePassRows': { LeaguePassOtherLeagueLine: 'LeaguePassOtherLeagueLine', LeaguePassPaywallEntry: 'LeaguePassPaywallEntry' },
     // League pass upsell (D-290): the four flags OFF (the shared gate
-    // closed), so these cases run today's paywall exactly; the real pure
-    // module. tests/check-league-upsell.js covers the flags-on paths.
+    // closed), so these cases run the old paywall exactly; the real pure
+    // module. The flags are on by default since D-292, but each can still be
+    // switched off and a session that fails the gate gets this paywall, so
+    // these pins keep their meaning. tests/check-league-upsell.js covers the
+    // flags-on paths (section 8 runs the default flow).
     '../state/leagueUpsell': {
       useLeagueUpsell: () => ({
         base: false, flags: { plans: false, who: false, free: false, after: false }, threePlans: false,
