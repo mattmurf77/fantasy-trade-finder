@@ -6,6 +6,7 @@
 - **Backend:** no backend change; not run.
 - **Render:** the real `PaywallThreePlans` from this branch, bundled for web by the harness in `data/review/league-pass-upsell-2026-11-29/render/` (outside the repo), headless Chrome at 375, 390, 393 and 402 CSS px: in the window with Annual, Monthly and the league row selected, Annual with the free line, and outside the window (`shots/2026-12-01-founder/`). No label or price cut off; the plan prices stay the largest. The harness passes the pair itself, so the conditions are proven by 8h, not by the pictures.
 - **Not verified:** anything on a device or with StoreKit (D-056): real prices, the date from the live `closes_at`, VoiceOver reading the pair, Dynamic Type. Checklist: `docs/plans/monetization/league-pass-upsell/scope.md` §3 step 1b.
+- **Review (the reviewing session, after merging main at `5e7b092e` into the branch, no conflicts):** `npx tsc --noEmit` clean; `scripts/testid-lint.sh` OK; `mobile/tests/check-*.js` **214/214**. 14 mutations in an exported copy of the branch, each run against `check-league-upsell`, `check-paywall` and `check-paywall-gate`: 13 red on the first pass, all 14 red after the gap above was closed.
 
 ## 2026-12-01 — League pass upsell pages on by default (D-292), branch `feat/league-pass-upsell-default`
 
