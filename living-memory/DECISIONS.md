@@ -17,7 +17,7 @@
 4. Page C says "free" in its headline and a row label; the month belongs to the league product, and continuing with Pro uses up the group's free month.
 5. Page D follows the Founding GMs welcome during the club window: the pass replaces the plan just bought, is charged at once, and `mon.lp.quote.replaces` warns that the Founder price may be lost.
 6. The experiment against today's paywall: the owner's ruling removes the no-upsell group, so that test will not run as designed.
-**Consequences:** page A has no Founding GMs block and no Founder price comparison, so with A the default the launch offer is not shown on the paywall during the club window (the Founder price charged and the welcome after purchase are unchanged). Nothing reaches users until `monetize.paywall` and `monetize.league_pass` go on. `check-league-upsell` section 8 runs the real paywall through the default flow; the rest is the TestFlight checklist in the scope.
+**Consequences:** page A has no Founding GMs block and no Founder price comparison, so with A the default the launch offer is not shown on the paywall during the club window (the Founder price charged and the welcome after purchase are unchanged). The pages reach users through a build that contains them, where `monetize.paywall` and `monetize.league_pass` are on (the repo holds only those two flags' defaults; the live values are what `GET /api/feature-flags` reports). `check-league-upsell` section 8 runs the real paywall through the default flow; the rest is the TestFlight checklist in the scope.
 
 ## D-290 — League pass upsell: four test pages behind four dark flags, in the owner's own wording, with recorded exceptions to the paywall's rules
 

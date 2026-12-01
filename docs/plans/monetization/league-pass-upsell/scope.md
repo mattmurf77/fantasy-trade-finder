@@ -103,9 +103,10 @@ Every page leads to today's `LeaguePassScreen`, which opens on "Choose a league"
 
 - **CI green:** backend tests, mobile typecheck, testid lint.
 - **Evidence recorded:** `living-memory/TEST_LEDGER.md` (2026-11-30 and 2026-12-01 entries).
-- **TestFlight verification:** the §3 checklist, by the operator. `monetize.paywall` and `monetize.league_pass` are still off in `config/features.json`, so nothing reaches users until those go on.
+- **TestFlight verification:** the §3 checklist, by the operator. The pages reach users through a build that contains them. The gate also needs `monetize.paywall` and `monetize.league_pass` on: `config/features.json` holds only their defaults (false), production can set flags through `FTF_FLAGS`, and the live values are whatever `GET /api/feature-flags` reports.
 - **Page A and Apple's subscription terms** (the reviewing session read Apple's Schedule 2, updated 2026-10-13, on 2026-12-01): section 3.8(b) asks the app to show each subscription's title, length and price, and to link the Privacy Policy and Terms of Use; it does not ask for a sentence about renewal or cancelling. Section 3.10 leaves consumer law to the developer, and App Review guideline 3.1.2(c) adds that the app must say what the user gets for the price. Page A shows each row's title (`components/PaywallThreePlans.tsx:147`) and its price with its length (`:151`, the `/year` or `/month` suffix from `copy/monetization.ts:277-290`; rows built at `screens/PaywallScreen.tsx:759-766`), what Pro gives (the four bullets), and the Terms and Privacy links (`PaywallThreePlans.tsx:187-205`, wired at `PaywallScreen.tsx:809-810`). Whether consumer law needs the renewal sentence stays open, with the wording's legal review (D-292 items 1 and 2).
 - **Open before real users see these pages:** the items carried in D-292 (wording review; page A's billing sentence under consumer law; R30; page C's "free"; page D after the welcome). D-292 records them as open; it waives none.
+- **Server setting to check before launch:** if `LEAGUE_PASS_LEAGUE_ALLOWLIST` is set, only the listed leagues can buy a pass, and a league picked from these pages can be refused (`league_not_allowed`). Unset or empty means no restriction (`backend/league_pass.py`). The owner sets it.
 - Express lane declared: no.
 
 ## The experiment (D-290's "next change")
