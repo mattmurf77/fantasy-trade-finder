@@ -678,10 +678,11 @@ _EXPOSURE_NOTE = (
     "first reads an overlaid flag); `assigned` is shown for reference. App Review seats "
     "are left out of both. Success: an entitlement_granted row whose source matches the "
     "metric at or after the unit's first exposure, with no end (a purchase after the "
-    "version ended, by a unit exposed during it, still counts). Limits: entitlement_granted fires only on a "
-    "user's first grant of a product in a lane, so a re-subscribe to a product the user "
-    "held before (an updated row) does not count; sandbox purchases (TestFlight, App "
-    "Review) count; a free-month start counts as a purchase.")
+    "version ended, by a unit exposed during it, still counts). Limits: "
+    "entitlement_granted fires only on a user's first grant of a product in a lane, so a "
+    "re-subscribe to a product the user held before (an updated row) does not count; "
+    "sandbox purchases count (TestFlight testers, and App Review on an account that is "
+    "not a review seat); a free-month start counts as a purchase.")
 
 
 def _parse_ts(raw):
