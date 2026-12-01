@@ -1,0 +1,633 @@
+#!/usr/bin/env node
+// check-league-upsell — the league pass upsell test pages (flags
+// `monetize.lp_upsell_plans | _who | _free | _after`, all dark; D-290;
+// docs/plans/monetization/league-pass-upsell/scope.md).
+//
+// WHY THIS EXISTS. Every failure this file pins is silent in a passing app,
+// and D-056 retired the simulator:
+//   - a page shown to an unverified or demo session, a pass buyer, someone
+//     with no league or whose every league is already covered, or with the
+//     league pass or paywall flag off;
+//   - "free" on screen while StoreKit has not confirmed the league product's
+//     free month for this Apple ID (unknown must read as paid);
+//   - a price written in code instead of StoreKit's or the config's;
+//   - a purchase or restore started from a step page (purchases stay in
+//     PaywallScreen and LeaguePassScreen);
+//   - with all four flags off, any change at all: a request, a layout, an
+//     extra await before Apple's sheet;
+//   - a page shown twice to one user, or once per device instead of per user;
+//   - an approved string edited in place of a new key (`mon.pay.b1` stays).
+//
+// HOW. It TRANSPILES AND EXECUTES the pure module (utils/leagueUpsell.ts),
+// the copy module and the hand-off (state/leagueUpsell.ts) under plain node
+// with throwing stubs for any import it did not expect. What it can only
+// READ (screens' JSX, the paywall's branches) it pins structurally and says
+// so in the name ("[shape]").
+//
+// Run: node tests/check-league-upsell.js   (or npm run test:league-upsell)
+
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+let ts;
+try {
+  ts = require('typescript');
+} catch {
+  console.error('typescript not resolvable — run `npm install` in mobile/ first.');
+  process.exit(2);
+}
+
+const ROOT = path.resolve(__dirname, '..');
+const SRC = path.join(ROOT, 'src');
+const REPO = path.resolve(ROOT, '..');
+const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8');
+const exists = (rel) => fs.existsSync(path.join(SRC, rel));
+const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+
+let failures = 0;
+let passes = 0;
+const tests = [];
+function check(name, fn) { tests.push({ name, fn }); }
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+function eq(a, b, msg) {
+  if (a !== b) throw new Error(`${msg}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
+}
+
+function load(rel, stubs, globals = {}) {
+  const js = ts.transpileModule(read(rel), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019, jsx: ts.JsxEmit.React },
+    fileName: path.basename(rel),
+  }).outputText;
+  const mod = { exports: {} };
+  const req = (name) => {
+    if (Object.prototype.hasOwnProperty.call(stubs, name)) return stubs[name];
+    throw new Error(`${rel} gained an unexpected runtime import ("${name}") — stub it here deliberately.`);
+  };
+  const names = Object.keys(globals);
+  // eslint-disable-next-line no-new-func
+  new Function('module', 'exports', 'require', ...names, js)(mod, mod.exports, req, ...names.map((n) => globals[n]));
+  return mod.exports;
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+const up = load('utils/leagueUpsell.ts', {});
+const copy = load('copy/monetization.ts', { '../utils/supportContact': load('utils/supportContact.ts', {}) });
+const PAGES = ['plans', 'who', 'free', 'after'];
+const FLAGS = ['monetize.lp_upsell_plans', 'monetize.lp_upsell_who', 'monetize.lp_upsell_free', 'monetize.lp_upsell_after'];
+const NOW = Date.parse('2026-12-01T12:00:00Z');
+const FUTURE = '2027-12-01T00:00:00Z';
+const PAST = '2026-11-01T00:00:00Z';
+const allOff = { plans: false, who: false, free: false, after: false };
+const on = (...ps) => Object.assign({}, allOff, ...ps.map((p) => ({ [p]: true })));
+const BASE = {
+  paywallOn: true, leaguePassOn: true, session: 'verified', configEnabled: true, hasLeaguePassBlock: true,
+  entitlementsLoaded: true, sources: [], passes: [], leagueIds: ['L1', 'L2'], nowMs: NOW,
+};
+
+// ═══ 1. utils/leagueUpsell.ts — the gate, precedence and keys, executed ═══
+check('1a. the shared gate: open only with both flags, a VERIFIED session, the server config\'s league_pass block, loaded entitlements, no pass held, a league, and an uncovered league', () => {
+  eq(up.upsellBaseOpen(BASE), true, 'positive control');
+  const closed = [
+    ['paywall flag off', { paywallOn: false }],
+    ['league pass flag off', { leaguePassOn: false }],
+    ['unverified', { session: 'unverified' }],
+    ['demo', { session: 'demo' }],
+    ['unknown session', { session: 'unknown' }],
+    ['config loading', { configEnabled: undefined }],
+    ['server paywall off', { configEnabled: false }],
+    ['no league_pass block', { hasLeaguePassBlock: false }],
+    ['entitlements not loaded', { entitlementsLoaded: false }],
+    ['holds the league product (unbound)', { sources: ['league_pass_iap'] }],
+    ['a live pass as its buyer', { passes: [{ league_id: 'L9', role: 'buyer', covered_until: FUTURE }] }],
+    ['no leagues', { leagueIds: [] }],
+    ['every league already covered', { passes: [
+      { league_id: 'L1', role: 'member', covered_until: FUTURE }, { league_id: 'L2', role: 'member', covered_until: FUTURE }] }],
+  ];
+  for (const [name, patch] of closed) eq(up.upsellBaseOpen(Object.assign({}, BASE, patch)), false, name);
+  eq(up.upsellBaseOpen(Object.assign({}, BASE, { passes: [{ league_id: 'L1', role: 'member', covered_until: FUTURE }] })), true,
+    'one league covered, another not: open');
+  eq(up.upsellBaseOpen(Object.assign({}, BASE, { passes: [{ league_id: 'L1', role: 'buyer', covered_until: PAST },
+    { league_id: 'L1', role: 'member', covered_until: PAST }, { league_id: 'L2', role: 'member', covered_until: 'garbage' }] })), true,
+    'expired or unreadable passes are not coverage');
+  eq(up.upsellBaseOpen(Object.assign({}, BASE, { sources: ['apple_iap'] })), true, 'an individual subscriber is not a pass holder');
+  eq(up.allLeaguesCovered([], [], NOW), false, 'no leagues is not "all covered" (handled on its own)');
+});
+
+check('1b. precedence: A replaces the paywall and suppresses B, C and D; at the tap C (confirmed === true only) before B; nothing when the gate is closed', () => {
+  eq(up.threePlansOn(true, on('plans')), true, 'A on');
+  eq(up.threePlansOn(false, on('plans')), false, 'gate closed');
+  eq(up.threePlansOn(true, on('who', 'free', 'after')), false, 'A off');
+  const order = (base, flags, conf, ...price) => JSON.stringify(up.prePurchaseOrder(base, flags, conf, price.length ? price[0] : 'LP'));
+  eq(order(true, allOff, true), '[]', 'all flags off');
+  eq(order(true, on('who'), true), '["who"]', 'B');
+  eq(order(true, on('free'), true), '["free"]', 'C confirmed');
+  for (const unknown of [false, undefined, null, 'true', 1]) {
+    eq(order(true, on('free'), unknown), '[]', `C with eligibility ${JSON.stringify(unknown)}: no step`);
+    eq(order(true, on('free', 'who'), unknown), '["who"]', `C+B with eligibility ${JSON.stringify(unknown)}: B only`);
+  }
+  eq(order(true, on('free', 'who'), true), '["free","who"]', 'C first, then B');
+  eq(order(true, on('plans', 'free', 'who'), true), '[]', 'A on: no step');
+  eq(order(false, on('free', 'who'), true), '[]', 'gate closed');
+  for (const price of [null, undefined, '']) {
+    eq(order(true, on('free', 'who'), true, price), '[]', `no league price (${JSON.stringify(price)}): no page offered or claimed, the tap goes straight to the purchase`);
+  }
+  eq(up.afterStepAllowed(true, on('after'), false, '$X'), true, 'D');
+  eq(up.afterStepAllowed(true, on('after', 'plans'), false, '$X'), false, 'A on: no D');
+  eq(up.afterStepAllowed(true, on('after'), true, '$X'), false, 'an upsell page already showed this visit');
+  eq(up.afterStepAllowed(true, on('after'), false, null), false, 'no price to show');
+  eq(up.afterStepAllowed(false, on('after'), false, '$X'), false, 'gate closed');
+  eq(up.afterStepAllowed(true, allOff, false, '$X'), false, 'flag off');
+});
+
+check('1c. the league row: StoreKit\'s price, else the config\'s; the free month only when StoreKit confirmed it (=== true) and a package exists', () => {
+  const r = (s, c, f) => JSON.stringify(up.leagueRow({ storePrice: s, configPrice: c, freeMonthConfirmed: f }));
+  eq(r('S', 'C', true), JSON.stringify({ price: 'S', freeMonth: true }), 'StoreKit + confirmed');
+  eq(r('S', 'C', false), JSON.stringify({ price: 'S', freeMonth: false }), 'not eligible');
+  for (const u of [undefined, null, 'true', 1]) eq(JSON.parse(r('S', 'C', u)).freeMonth, false, `unknown ${JSON.stringify(u)}`);
+  eq(r(null, 'C', true), JSON.stringify({ price: 'C', freeMonth: false }), 'no StoreKit: config price, never free');
+  eq(r(null, null, true), JSON.stringify({ price: null, freeMonth: false }), 'no price at all');
+});
+
+check('1d. once per user: the key names the page AND the user (so sign-out keeps it and a second account sees it); the sources are the closed upsell set', () => {
+  eq(up.upsellShownKey('u1', 'who'), 'ftf_lp_upsell_who_shown_u1', 'key');
+  const keys = new Set(PAGES.map((p) => up.upsellShownKey('u1', p)));
+  eq(keys.size, 4, 'one key per page');
+  assert(up.upsellShownKey('u2', 'who') !== up.upsellShownKey('u1', 'who'), 'per user');
+  eq(JSON.stringify(Object.values(up.UPSELL_SOURCE)), JSON.stringify(['upsell_plans', 'upsell_who', 'upsell_free', 'upsell_after']), 'sources');
+  eq(JSON.stringify(Object.values(up.UPSELL_FLAG)), JSON.stringify(FLAGS), 'flags');
+  const reset = strip(read('state/accountReset.ts'));
+  for (const k of ['ftf_lp_upsell']) {
+    assert(!reset.includes(k), 'accountReset must not remove the upsell keys (they carry the user id)');
+  }
+  assert(/ftf_lp_upsell_<page>_shown_<user>/.test(read('state/accountReset.ts')), 'accountReset\'s header lists the kept upsell keys');
+});
+
+// ═══ 2. copy and flags ═════════════════════════════════════════════════════
+const UP_COPY = {
+  'mon.up.b1': 'A trade deck that weighs your rankings and theirs',
+  'mon.up.b4': 'Win Now and draft-slot trade moves',
+  'mon.up.lp.sub': 'Your whole league',
+  'mon.up.continue': 'Continue',
+  'mon.up.who.title': "Who's it for?",
+  'mon.up.who.me': 'Just me',
+  'mon.up.who.league': 'My league',
+  'mon.up.free.title': 'You have a month free.',
+  'mon.up.free.sub': 'Why not bring the whole squad?',
+  'mon.up.row.after_free': 'After the free month',
+  'mon.up.why': 'Fleeced matches trades for you. It works best when your leaguemates join.',
+  'mon.up.row.pro': 'Your Pro plan',
+  'mon.up.row.included': 'Included',
+  'mon.up.see_lp': 'See the league pass',
+  'mon.up.continue_with': 'Continue with {plan}',
+  'mon.up.after.title': 'Bring the whole squad?',
+  'mon.up.row.price': 'Price',
+};
+check('2a. the mon.up block is the owner\'s wording verbatim, new keys only; mon.pay.b1 and mon.pay.b4 are untouched; no price, no em dash; "free" only in the two page-C keys', () => {
+  const keys = Object.keys(copy.MON).filter((k) => k.startsWith('mon.up.'));
+  eq(JSON.stringify(keys.sort()), JSON.stringify(Object.keys(UP_COPY).sort()), 'the key set');
+  for (const [k, v] of Object.entries(UP_COPY)) eq(copy.MON[k], v, k);
+  eq(copy.MON['mon.pay.b1'], 'A trade deck that weighs your board and theirs', 'mon.pay.b1 unchanged');
+  eq(copy.MON['mon.pay.b4'], 'Shop a player and Win Now trade targets', 'mon.pay.b4 unchanged');
+  eq(copy.LEAGUE_PLAN_TITLE, 'Fleeced League Pass', 'the league plan title');
+  assert(copy.MON['mon.lp.disclosure.paid'].startsWith('Fleeced League Pass for '), 'the title is the approved disclosure\'s product name');
+  const free = keys.filter((k) => /\bfree\b/i.test(copy.MON[k])).sort();
+  eq(JSON.stringify(free), JSON.stringify(['mon.up.free.title', 'mon.up.row.after_free']), '"free" keys');
+  for (const k of keys) {
+    assert(!/[$€£]\s?\d/.test(copy.MON[k]), `${k} hard-codes a price`);
+    assert(!/—|–/.test(copy.MON[k]), `${k} has an em/en dash`);
+  }
+});
+
+check('2b. the header records the owner\'s wording as facts (given 2026-11-30, not reviewed, D-290 lists what is open); the block sits before the league pass block', () => {
+  const src = read('copy/monetization.ts');
+  const head = src.slice(0, src.indexOf('export const CLUB_NAME'));
+  assert(/`mon\.up\.\*` block[\s\S]{0,200}owner's\s+\/\/ own wording, given directly on 2026-11-30/.test(head), 'owner\'s wording, 2026-11-30');
+  assert(/has not been through the\s+\/\/ marketing or legal review/.test(head), 'not reviewed');
+  assert(/D-290[\s\S]{0,80}lists what is open before production use/.test(head), 'D-290');
+  assert(!/must not go on in production/i.test(src), 'no rule the owner did not make');
+  assert(src.indexOf("'mon.up.b1'") < src.indexOf("'mon.lp.title'"), 'before the league pass block');
+  const decisions = fs.readFileSync(path.join(REPO, 'living-memory', 'DECISIONS.md'), 'utf8');
+  assert(/^## D-290 /m.test(decisions), 'D-290 is recorded');
+});
+
+check('2c. the four flags are registered everywhere a flag must be, dark: FLAG_KEYS, config/features.json, and the flag fixtures; never baked into the first-paint defaults', () => {
+  const ff = fs.readFileSync(path.join(REPO, 'backend', 'feature_flags.py'), 'utf8');
+  const features = JSON.parse(fs.readFileSync(path.join(REPO, 'config', 'features.json'), 'utf8'));
+  for (const f of FLAGS) {
+    assert(new RegExp(`^\\s*"${f.replace('.', '\\.')}",`, 'm').test(ff), `${f} in FLAG_KEYS`);
+    eq(features[f], false, `${f} in config/features.json`);
+    for (const fx of ['release', 'profiles-on', 'onboarding-v2', 'release-300', 'release-espn-send-off']) {
+      const j = JSON.parse(fs.readFileSync(path.join(REPO, 'backend', 'tests', 'fixtures', 'flags', `${fx}.json`), 'utf8'));
+      eq(j[f], false, `${f} in fixtures/flags/${fx}.json`);
+    }
+  }
+  const ffts = strip(read('state/useFeatureFlags.ts'));
+  for (const f of FLAGS) assert(!ffts.includes(f), `${f} is baked into LAUNCHED_FLAG_DEFAULTS`);
+  const cfg = fs.readFileSync(path.join(REPO, 'docs', 'config-reference.md'), 'utf8');
+  for (const f of FLAGS) assert(cfg.includes(`\`${f}\``), `${f} documented in docs/config-reference.md`);
+});
+
+// ═══ 3. state/leagueUpsell.ts — the claims and the hand-off, executed ═════
+function makeStorage() {
+  const m = new Map();
+  let broken = false;
+  return {
+    m,
+    breakIt() { broken = true; },
+    default: {
+      getItem: async (k) => { if (broken) throw new Error('io'); return m.has(k) ? m.get(k) : null; },
+      setItem: async (k, v) => { if (broken) throw new Error('io'); m.set(k, v); },
+    },
+  };
+}
+function loadState(storage) {
+  return load('state/leagueUpsell.ts', {
+    '@react-native-async-storage/async-storage': storage,
+    '@tanstack/react-query': { useQuery: () => { throw new Error('the hook is not executed here'); } },
+    '../api/purchases': { checkIntroEligibility: async () => ({}), getLeagueOffering: async () => null },
+    './useEntitlements': { useEntitlements: () => { throw new Error('hook'); } },
+    './useFeatureFlags': { useFlag: () => { throw new Error('hook'); } },
+    './useSession': { useSession: () => { throw new Error('hook'); } },
+    './subscriptionSession': { subscriptionSessionState: () => 'verified' },
+    '../utils/leagueUpsell': up,
+  });
+}
+
+check('3a. [executed] once per user: claimed before it shows, true exactly once per user and page, false on unreadable storage; claimFirst takes the first page still unclaimed (C, else B)', async () => {
+  const st = makeStorage();
+  const s = loadState(st);
+  eq(await s.claimUpsell('u1', 'who'), true, 'first time');
+  eq(st.m.get('ftf_lp_upsell_who_shown_u1'), '1', 'remembered under the user');
+  eq(await s.claimUpsell('u1', 'who'), false, 'never twice');
+  eq(await s.claimUpsell('u2', 'who'), true, 'per user');
+  eq(await s.claimUpsell('', 'who'), false, 'no user');
+  eq(await s.claimFirst('u3', ['free', 'who']), 'free', 'C first');
+  eq(await s.claimFirst('u3', ['free', 'who']), 'who', 'then B (C already shown)');
+  eq(await s.claimFirst('u3', ['free', 'who']), null, 'both shown');
+  eq(await s.claimFirst('u4', []), null, 'nothing to try');
+  st.breakIt();
+  eq(await s.claimUpsell('u5', 'after'), false, 'unreadable storage → not shown');
+});
+
+check('3b. [executed] the hand-off: the paywall hears the choice at the step\'s unmount (onChoice) but receives it only STEP_DISMISS_MS later, once the modal has left the screen; a close without a choice is "close"; a step that never mounts frees the paywall', async () => {
+  const s = loadState(makeStorage());
+  eq(s.STEP_DISMISS_MS, 450, 'the app\'s 450 ms convention');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let opened = 0;
+  let got = null;
+  const heard = [];
+  let p = s.runUpsellStep(() => { opened += 1; }, (c) => heard.push(c));
+  p.then((c) => { got = c; });
+  eq(opened, 1, 'opened once');
+  s.upsellStepMounted();
+  s.chooseUpsell('pro');
+  await tick();
+  eq(got, null, 'not before the step is gone');
+  s.upsellStepGone();
+  eq(JSON.stringify(heard), '["pro"]', 'onChoice at the unmount (the paywall shows busy)');
+  await wait(400);
+  eq(got, null, 'not before the modal has left the screen (450 ms)');
+  await wait(100);
+  eq(got, 'pro', 'the choice, after the wait');
+  got = null;
+  p = s.runUpsellStep(() => {});
+  p.then((c) => { got = c; });
+  s.upsellStepMounted();
+  s.upsellStepGone();
+  await wait(500);
+  eq(got, 'close', 'no choice → close (after the wait too)');
+  got = null;
+  p = s.runUpsellStep(() => {}, () => { throw new Error('listener'); });
+  p.then((c) => { got = c; });
+  s.upsellStepMounted();
+  s.chooseUpsell('league');
+  s.upsellStepGone();
+  await wait(500);
+  eq(got, 'league', 'a throwing listener never strands the hand-off');
+  got = null;
+  p = s.runUpsellStep(() => {});
+  p.then((c) => { got = c; });
+  await wait(2100);
+  eq(got, 'close', 'never mounted → close after the wait');
+  s.upsellStepGone();
+});
+
+check('3d. [shape] the dismissal wait: one named constant (450, the PaywallScreen.verifyFirst / LeaguePassScreen precedent, cited), applied to every choice in upsellStepGone; the comment cites the installed sources showing the unmount comes at the start of the native dismissal', () => {
+  const raw = read('state/leagueUpsell.ts');
+  const s = strip(raw);
+  assert(/export const STEP_DISMISS_MS = 450;/.test(s), 'the constant');
+  assert(/setTimeout\(\(\) => p\.resolve\(p\.choice\), STEP_DISMISS_MS\);/.test(s), 'every choice waits');
+  assert(!/p\.resolve\(p\.choice\)(?!, STEP_DISMISS_MS)[^;]*;/.test(s.replace('setTimeout(() => p.resolve(p.choice), STEP_DISMISS_MS);', '')), 'no immediate resolve');
+  for (const cite of ['PaywallScreen.verifyFirst', 'LeaguePassScreen', 'StackRouter.tsx', 'NativeStackView.native.tsx', 'RNSScreenStack.mm', 'START of the']) {
+    assert(raw.includes(cite), `the comment cites ${cite}`);
+  }
+  assert(/setTimeout\(\(\) => void verifyThenReturn\(back\), 450\);/.test(strip(read('screens/PaywallScreen.tsx'))), 'the precedent still holds');
+});
+
+check('3c. [shape] no request with the flags off: both StoreKit reads are enabled only by the shared gate, which needs one of the four flags; the gate itself is utils/leagueUpsell', () => {
+  const s = strip(read('state/leagueUpsell.ts'));
+  assert(/const anyFlag = flags\.plans \|\| flags\.who \|\| flags\.free \|\| flags\.after;/.test(s), 'anyFlag');
+  assert(/const base = anyFlag && upsellBaseOpen\(\{/.test(s), 'the gate needs a flag');
+  eq((s.match(/useQuery\(\{/g) || []).length, 2, 'two queries');
+  assert(/queryFn: \(\) => getLeagueOffering\([^)]*\),\s*enabled: base && !!lp,/.test(s), 'the offering waits on the gate');
+  assert(/queryFn: \(\) => checkIntroEligibility\([^)]*\),\s*enabled: base && !!sp,/.test(s), 'the eligibility waits on the gate');
+  assert(/eligibilityQuery\.data\?\.\[sp\.identifier\] === true/.test(s), 'eligibility is strictly === true');
+  assert(!/purchasePackage|restorePurchases/.test(s), 'no purchase or restore here');
+});
+
+// ═══ 4. the step screen (B, C, D) ═════════════════════════════════════════
+const tokens = new Proxy({}, { get: () => 1 });
+const textOf = (n) => {
+  if (n == null || n === false || n === true) return '';
+  if (typeof n === 'string' || typeof n === 'number') return String(n);
+  if (Array.isArray(n)) return n.map(textOf).join(' ');
+  return n.props ? textOf(n.props.children) + (typeof n.props.label === 'string' ? ` ${n.props.label}` : '') : '';
+};
+const findAll = (n, pred, out = []) => {
+  if (!n || typeof n !== 'object') return out;
+  if (Array.isArray(n)) { n.forEach((c) => findAll(c, pred, out)); return out; }
+  if (n.props && pred(n)) out.push(n);
+  if (n.props) findAll(n.props.children, pred, out);
+  return out;
+};
+const byId = (n, id) => findAll(n, (x) => x.props.testID === id)[0] || null;
+function renderTree(node) {
+  // Expand function components (the view renders only host strings, so this
+  // only unwraps the top call and Fragments).
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) return node.map(renderTree);
+  const props = Object.assign({}, node.props, { children: renderTree(node.props && node.props.children) });
+  return { type: node.type, props };
+}
+function loadStep() {
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: Object.assign({}, props || {}, { children: children.length <= 1 ? children[0] : children }) }),
+    Fragment: 'Fragment', useCallback: (f) => f, useEffect: () => {}, useRef: (v) => ({ current: v }), useState: (v) => [v, () => {}],
+  };
+  return load('screens/LeagueUpsellScreen.tsx', {
+    react: Object.assign({ __esModule: true, default: React }, React),
+    'react-native': { AccessibilityInfo: {}, findNodeHandle: () => null, Pressable: 'Pressable', ScrollView: 'ScrollView', StyleSheet: { create: (x) => x }, View: 'View' },
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    '../components/chalkline/Text': { __esModule: true, default: 'ChalkText' },
+    '../components/chalkline': { Button: 'Button', Icon: 'Icon' },
+    '../theme/chalkline': { chalk: tokens, ice: tokens, ink: tokens, radii: tokens, space: tokens },
+    '../api/events': { track: () => {} },
+    '../state/useFeatureFlags': { useFlag: () => true },
+    '../state/useSession': { useSession: () => true },
+    '../state/subscriptionSession': { subscriptionSessionState: () => 'verified' },
+    '../state/leagueUpsell': { chooseUpsell() {}, upsellStepGone() {}, upsellStepMounted() {} },
+    '../utils/leagueUpsell': up,
+    '../copy/monetization': copy,
+  });
+}
+const STEP_BASE = {
+  leaguePrice: 'LP', leagueFreeMonth: false, planPeriod: 'annual', planPrice: 'PP', planFreeMonth: false,
+  who: 'me', onWho() {}, onContinue() {}, onLeague() {}, onPro() {}, onClose() {},
+};
+
+check('4a. [executed] page B: the heading, two radio rows (Just me with the selected plan\'s price + period, My league with the league\'s yearly price), one Continue; the free-month line for the SELECTED row only when StoreKit confirmed it', () => {
+  const step = loadStep();
+  const v = (patch) => renderTree(step.LeagueUpsellView(Object.assign({}, STEP_BASE, { page: 'who' }, patch)));
+  let t = v({});
+  assert(textOf(t).includes("Who's it for?"), 'heading');
+  const me = byId(t, 'league-upsell.who.me');
+  const lg = byId(t, 'league-upsell.who.league');
+  eq(me.props.accessibilityRole, 'radio', 'radio role');
+  eq(JSON.stringify(me.props.accessibilityState), JSON.stringify({ selected: true, checked: true }), 'Just me preselected');
+  eq(JSON.stringify(lg.props.accessibilityState), JSON.stringify({ selected: false, checked: false }), 'My league not selected');
+  assert(textOf(me).includes('Just me') && textOf(me).includes('PP/year'), `Just me row: ${textOf(me)}`);
+  assert(textOf(lg).includes('My league') && textOf(lg).includes('LP/year'), `My league row: ${textOf(lg)}`);
+  eq(findAll(t, (x) => x.props.accessibilityRole === 'radiogroup').length, 1, 'a radiogroup');
+  eq(findAll(t, (x) => x.type === 'Button').length, 1, 'one button');
+  assert(!/free/i.test(textOf(t)), 'paid state: no "free"');
+  t = v({ planFreeMonth: true });
+  eq(textOf(byId(t, 'league-upsell.free-line')), '1 month free, then PP/year', 'Just me confirmed');
+  t = v({ planFreeMonth: true, who: 'league' });
+  assert(!/free/i.test(textOf(t)), 'My league selected, league not confirmed: no "free"');
+  t = v({ leagueFreeMonth: true, who: 'league' });
+  eq(textOf(byId(t, 'league-upsell.free-line')), '1 month free, then LP/year', 'My league confirmed');
+  t = v({ planPeriod: 'monthly', planFreeMonth: 'true' });
+  assert(!/free/i.test(textOf(t)) && textOf(byId(t, 'league-upsell.who.me')).includes('PP/month'), 'truthy-but-not-true is the paid state; monthly suffix');
+});
+
+check('4b. [executed] page C: the two-tier heading, the reason, "Your Pro plan / Included" and "After the free month / <league>/year" (large), "See the league pass" (secondary) and "Continue with <plan>" (primary); page D: its heading, the same reason, "Price", "See the league pass" (primary) and "Back to my trades" (secondary), no free wording', () => {
+  const step = loadStep();
+  const c = renderTree(step.LeagueUpsellView(Object.assign({}, STEP_BASE, { page: 'free', leagueFreeMonth: true, planPeriod: 'monthly' })));
+  const ct = textOf(c);
+  for (const w of ['You have a month free.', 'Why not bring the whole squad?', copy.MON['mon.up.why'], 'Your Pro plan', 'Included', 'After the free month', 'LP/year'])
+    assert(ct.includes(w), `C says ${w}`);
+  const price = byId(c, 'league-upsell.price-row');
+  assert(findAll(price, (x) => x.type === 'ChalkText' && x.props.variant === 'dataLg').length === 1, 'the price is the large text');
+  eq(byId(c, 'league-upsell.see-league-pass').props.variant, 'secondary', 'C: see is secondary');
+  eq(byId(c, 'league-upsell.continue-pro').props.label, 'Continue with Fleeced Pro Monthly', 'C: continue with the plan');
+  const d = renderTree(step.LeagueUpsellView(Object.assign({}, STEP_BASE, { page: 'after', leagueFreeMonth: true })));
+  const dt = textOf(d);
+  for (const w of ['Bring the whole squad?', copy.MON['mon.up.why'], 'Your Pro plan', 'Included', 'Price', 'LP/year'])
+    assert(dt.includes(w), `D says ${w}`);
+  assert(!/free/i.test(dt), 'D: no free wording, ever');
+  eq(byId(d, 'league-upsell.see-league-pass').props.variant, 'primary', 'D: see is primary');
+  eq(byId(d, 'league-upsell.back').props.label, 'Back to my trades', 'D: mon.club.back');
+  eq(byId(d, 'league-upsell.back').props.variant, 'secondary', 'D: back is secondary');
+  for (const t of [c, d]) {
+    eq(byId(t, 'league-upsell.close').props.accessibilityLabel, 'Close', 'the close control');
+    eq(findAll(t, (x) => x.props.accessibilityRole === 'header').length, 1, 'one header');
+  }
+});
+
+check('4c. [shape] the step screen buys nothing (no purchase / restore / offering import), writes no price, self-guards (page flag, both monetization flags, a VERIFIED session, C only on leagueFreeMonth === true), hands B/C back through the hand-off, D replaces itself with LeaguePass; a modal with no FeedbackFAB; every interactive element has a testID', () => {
+  const raw = read('screens/LeagueUpsellScreen.tsx');
+  const s = strip(raw);
+  assert(!/purchasePackage|restorePurchases|getOfferings|getLeagueOffering|api\/purchases/.test(s), 'no purchase path');
+  assert(!/[$€£]\d/.test(s.replace(/\$\{/g, '')), 'no price literal');
+  assert(!/FeedbackFAB/.test(s), 'no FeedbackFAB (modal)');
+  assert(/const freeOk = page !== 'free' \|\| params\.leagueFreeMonth === true;/.test(s), 'C needs the confirmed free month');
+  assert(/const allowed = pageOn && paywallOn && leaguePassOn && verified && !!leaguePrice && freeOk && proOk;/.test(s), 'the self-guard');
+  assert(/useSession\(\(s\) => subscriptionSessionState\(s\) === 'verified'\)/.test(s), 'verified only');
+  assert(/if \(!allowed\) dismiss\(\);/.test(s) && /if \(!allowed\) return null;/.test(s), 'closes and renders nothing');
+  assert(/upsellStepMounted\(\);\s*return \(\) => upsellStepGone\(\);/.test(s), 'the hand-off');
+  assert(/navigation\.replace\('LeaguePass', \{ source: UPSELL_SOURCE\.after \}\)/.test(s), 'D → LeaguePass in its place');
+  assert(/leagueFreeMonth=\{params\.leagueFreeMonth === true\}/.test(s) && /planFreeMonth=\{params\.planFreeMonth === true\}/.test(s), 'free flags strictly === true');
+  const sf = ts.createSourceFile('x.tsx', raw, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let n = 0;
+  (function visit(node) {
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && /^(Pressable|Button)$/.test(node.tagName.getText(sf))) {
+      n += 1;
+      assert(node.attributes.properties.some((p) => ts.isJsxAttribute(p) && p.name.getText(sf) === 'testID'),
+        `<${node.tagName.getText(sf)}> at line ${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1} has no testID`);
+    }
+    ts.forEachChild(node, visit);
+  })(sf);
+  assert(n >= 6, `positive control (${n})`);
+  const nav = strip(read('navigation/RootNav.tsx'));
+  eq((nav.match(/name="LeagueUpsell"/g) || []).length, 1, 'registered once');
+  assert(/name="LeagueUpsell"\s*component=\{LeagueUpsellScreen\}\s*options=\{\{ presentation: 'modal', headerShown: false \}\}/.test(nav), 'a root-stack modal, unconditional');
+  const tab = strip(read('navigation/TabNav.tsx'));
+  assert(!/LeagueUpsell/.test(tab), 'not in a tab stack');
+});
+
+// ═══ 5. the paywall with the flags off, and its B / C / D seams ═══════════
+check('5a. [shape] FLAGS OFF = TODAY: the step code runs only when the pre-purchase order is non-empty (no await otherwise); D only through afterStepAllowed; the Founder welcome path is unchanged except for an empty `then`; the paywall still has exactly its three queries', () => {
+  const s = strip(read('screens/PaywallScreen.tsx'));
+  assert(/const upsell = useLeagueUpsell\(config\);/.test(s), 'one read of the upsell state');
+  const at = s.indexOf('if (upsell.preOrder.length > 0) {');
+  assert(at > s.indexOf("if (isUnverifiedSession()) {") && at < s.indexOf("track('paywall_purchase_initiated'"), 'B/C after the verify check, before purchase_initiated');
+  assert(at < s.indexOf('if (!selected.pkg) {'), 'and before the no-package check (Q7)');
+  const before = s.slice(s.indexOf('const onPurchase = useCallback('), at);
+  assert(!/await /.test(before.replace(/verifyFirst\(\);/, '')), 'no await before the gate');
+  assert(/const after = afterStepAllowed\(upsell\.base, upsell\.flags, upsellShown\.current, upsell\.league\.price\)\s*&& \(await claimUpsell\(userId, 'after'\)\)/.test(s),
+    'D: the pure rule first (no storage read with the flags off: && short-circuits)');
+  assert(/track\('paywall_purchase_initiated', \{ product_id: productId, source: purchaseSource \}\);/.test(s)
+    && /track\('paywall_purchase_completed', \{ product_id: productId, source: purchaseSource \}\);/.test(s), 'the purchase source');
+  assert(/let purchaseSource = source;/.test(s), 'the source is the paywall\'s unless a page led');
+  assert(/\}\), \(c\) => \{ if \(c === 'pro'\) setBusy\(true\); \}\);/.test(s), 'a pro choice shows the button busy from the step\'s unmount');
+  assert(/purchaseSource = UPSELL_SOURCE\[page\];\s*setBusy\(false\);\s*\}/.test(s), 'busy handed back to the purchase (set again in the same tick)');
+  assert(/if \(isUnverifiedSession\(\)\) \{\s*setBusy\(false\);\s*verifyFirst\(\);/.test(s), 'busy cleared before the verify route');
+  const blk = s.slice(s.indexOf('stepping.current = true;'), s.indexOf('stepping.current = false;'));
+  assert(blk.includes('await runUpsellStep('), 'stepping held through the step and its wait (the wait is inside runUpsellStep\'s promise)');
+  assert(s.indexOf('stepping.current = false;') > s.indexOf("purchaseSource = UPSELL_SOURCE[page];"), 'stepping released only after the wait has resolved');
+  eq((s.match(/useQuery\(\{/g) || []).length, 3, 'the paywall\'s own three queries');
+  assert(/if \(choice === 'league'\) \{\s*navigation\.navigate\('LeaguePass', \{ source: UPSELL_SOURCE\[page\] \}\);\s*return;\s*\}\s*if \(choice !== 'pro'\) return;\s*if \(isUnverifiedSession\(\)\) \{\s*setBusy\(false\);\s*verifyFirst\(\);\s*return;\s*\}/.test(s),
+    'league → LeaguePass; close → nothing; pro → re-check the session, then this purchase');
+});
+
+check('5b. [executed] FLAGS OFF: with every upsell flag off the shared gate is closed whatever else holds, so the pre-purchase order is empty, A is off and D is not allowed', () => {
+  for (const flags of [allOff]) {
+    const base = false; // useLeagueUpsell: base = anyFlag && upsellBaseOpen(...)
+    eq(up.threePlansOn(base, flags), false, 'A');
+    eq(up.prePurchaseOrder(base, flags, true, 'LP').length, 0, 'B/C');
+    eq(up.afterStepAllowed(base, flags, false, 'LP'), false, 'D');
+  }
+  const s = strip(read('state/leagueUpsell.ts'));
+  assert(/threePlans: threePlansOn\(base, flags\)/.test(s) && /preOrder: prePurchaseOrder\(base, flags, row\.freeMonth, row\.price\)/.test(s), 'the hook feeds the gate');
+});
+
+check('5c. [shape] the slot the offer trigger holds covers the upsell step; the Founder welcome\'s Back opens D only when `then` is set', () => {
+  const g = strip(read('state/usePaywallGate.ts'));
+  assert(/return name === 'Paywall' \|\| name === 'FounderWelcome' \|\| name === 'LeagueUpsell';/.test(g), 'slot hold');
+  const w = strip(read('screens/FounderWelcomeScreen.tsx'));
+  assert(/const then = route\?\.params\?\.then;/.test(w) && /if \(then\) navigation\.replace\('LeagueUpsell', then\);\s*else if \(navigation\?\.canGoBack\?\.\(\)\) navigation\.goBack\(\);/.test(w), 'Back');
+});
+
+// ═══ 6. analytics ═════════════════════════════════════════════════════════
+check('6a. the new events are registered with exactly the props sent; purchases through a page carry an upsell_* source', () => {
+  const tax = fs.readFileSync(path.join(REPO, 'backend', 'analytics_taxonomy.py'), 'utf8');
+  assert(/"league_upsell_viewed":\s*frozenset\(\{"page", "source"\}\)/.test(tax), 'viewed row');
+  assert(/"league_upsell_chosen":\s*frozenset\(\{"page", "choice"\}\)/.test(tax), 'chosen row');
+  const q = fs.readFileSync(path.join(REPO, 'backend', 'analytics_queries.py'), 'utf8');
+  assert(/"league_upsell_viewed",\s*"league_upsell_chosen",/.test(q), 'NON_INTENT');
+  const step = strip(read('screens/LeagueUpsellScreen.tsx'));
+  assert(/track\('league_upsell_viewed', \{ page, source \}\)/.test(step), 'viewed {page, source}');
+  assert(/track\('league_upsell_chosen', \{ page, choice \}\)/.test(step), 'chosen {page, choice}');
+  for (const f of ['screens/LeagueUpsellScreen.tsx', 'screens/PaywallScreen.tsx']) {
+    for (const m of strip(read(f)).matchAll(/track\('([a-z_]+)', \{([^}]*)\}/g)) {
+      assert(!/price|currency|league_id/.test(m[2]), `${f}: ${m[1]} carries a price, currency or league id`);
+    }
+  }
+});
+
+// ═══ 7. page A — components/PaywallThreePlans.tsx and its paywall branch ═══
+function loadThree() {
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: Object.assign({}, props || {}, { children: children.length <= 1 ? children[0] : children }) }),
+    Fragment: 'Fragment',
+  };
+  return load('components/PaywallThreePlans.tsx', {
+    react: Object.assign({ __esModule: true, default: React }, React),
+    'react-native': { ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', ScrollView: 'ScrollView', StyleSheet: { create: (x) => x }, View: 'View' },
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    './chalkline/Text': { __esModule: true, default: 'ChalkText' },
+    './chalkline': { Button: 'Button', Icon: 'Icon' },
+    '../theme/chalkline': { chalk: tokens, ice: tokens, ink: tokens, radii: tokens, space: tokens },
+    '../copy/monetization': copy,
+  });
+}
+const THREE = {
+  invitee: null, headline: 'H', body: null, inviteeBoard: false, otherLeagueLine: null,
+  rows: [{ id: 'a', title: 'Fleeced Pro Annual', price: 'PA/year' }, { id: 'm', title: 'Fleeced Pro Monthly', price: 'PM/month' },
+    { id: 'l', title: 'Fleeced League Pass', sub: 'Your whole league', price: 'LP/year' }],
+  selectedId: 'a', onSelect() {}, freeLine: null, ctaLabel: 'Subscribe', onCta() {}, ctaLoading: false, ctaDisabled: false,
+  statusSlot: null, loading: false, empty: false, dismissible: true, busy: false,
+  onClose() {}, onRestore() {}, onTerms() {}, onPrivacy() {},
+};
+
+check('7a. [executed] page A: headline, the lead-in, the four bullets (mon.up.b1, b2, b3, mon.up.b4), three radio rows (prices in data-lg, the league row\'s "Your whole league"), one button, the four links; the free line only when passed', () => {
+  const A = loadThree().default;
+  let t = renderTree(A(THREE));
+  const txt = textOf(t);
+  for (const w of ['H', copy.MON['mon.pay.value'], copy.MON['mon.up.b1'], copy.MON['mon.pay.b2'], copy.MON['mon.pay.b3'], copy.MON['mon.up.b4'],
+    'Not now', 'Restore purchases', 'Terms of Use', 'Privacy Policy']) assert(txt.includes(w), `A says ${w}`);
+  const rows = findAll(t, (x) => x.props.accessibilityRole === 'radio');
+  eq(rows.length, 3, 'three radio rows');
+  eq(findAll(t, (x) => x.props.accessibilityRole === 'radiogroup').length, 1, 'a radiogroup');
+  eq(JSON.stringify(rows.map((r) => r.props.accessibilityState.selected)), '[true,false,false]', 'selection');
+  const league = byId(t, 'paywall-plan-l');
+  assert(textOf(league).includes('Fleeced League Pass') && textOf(league).includes('Your whole league'), 'league row');
+  eq(league.props.accessibilityLabel, 'Fleeced League Pass. Your whole league. LP/year.', 'league row label');
+  for (const r of rows) eq(findAll(r, (x) => x.type === 'ChalkText' && x.props.variant === 'dataLg').length, 1, `${r.props.testID}: the price is data-lg`);
+  eq(findAll(t, (x) => x.type === 'Button').length, 1, 'one button');
+  assert(!/free/i.test(txt), 'paid state: no "free"');
+  t = renderTree(A(Object.assign({}, THREE, { freeLine: 'FREE-LINE' })));
+  eq(textOf(byId(t, 'paywall-three-plans-free-line')), 'FREE-LINE', 'the free line as passed');
+});
+
+check('7b. [shape] page A omits, by D-290, the disclosure, mon.lock.free, the Founding GMs block, the per-month sub line, the Founder comparison and the league pass link; it has no purchase, restore or query of its own', () => {
+  const s = strip(read('components/PaywallThreePlans.tsx'));
+  for (const [re, what] of [
+    [/disclosure|paywall-disclosure/, 'the disclosure() billing sentence'],
+    [/mon\.lock\.free/, 'mon.lock.free'],
+    [/mon\.club|FOUNDER|founder/i, 'the Founding GMs block / Founder comparison'],
+    [/annualSub|annualSubLine|per.?month/i, 'the annual per-month sub line'],
+    [/LeaguePassPaywallEntry|mon\.lp\.entry/, 'the league pass link'],
+    [/purchasePackage|restorePurchases|useQuery|api\/purchases|api\/billing/, 'a purchase, restore or request'],
+    [/FeedbackFAB/, 'a FeedbackFAB'],
+  ]) assert(!re.test(s), `A renders ${what}`);
+  assert(!/[$€£]\d/.test(s.replace(/\$\{/g, '')), 'no price literal');
+  assert(/D-290/.test(read('components/PaywallThreePlans.tsx')) && /disclosure\(\)/.test(read('components/PaywallThreePlans.tsx')), 'the omission is recorded by decision in the header');
+  const p = strip(read('screens/PaywallScreen.tsx'));
+  assert(/if \(upsell\.threePlans \|\| \(upsell\.flags\.plans && configQuery\.isLoading\)\) \{/.test(p), 'A only while its flag is on');
+  assert(/const freeLine = leagueOn\s*\? \(upsell\.league\.freeMonth === true && leaguePrice \? trialLine\('annual', leaguePrice\) : null\)\s*: \(eligible && selected \? trialLine\(selected\.period, selected\.price\) : null\);/.test(p),
+    'the free line: the league row on === true, a Pro row on StoreKit eligibility');
+  assert(/navigation\.navigate\('LeaguePass', \{ source: UPSELL_SOURCE\.plans \}\);/.test(p), 'the league row opens LeaguePass');
+  assert(/headline=\{headlineFor\(source, kind\)\}/.test(p) && /body=\{body\}/.test(p) && /otherLeagueLine=\{<LeaguePassOtherLeagueLine \/>\}/.test(p), 'the source lines and R26 stay');
+  assert(/rows\.push\(\{ id: leagueId, title: LEAGUE_PLAN_TITLE, sub: MON\['mon\.up\.lp\.sub'\], price: pricePerPeriod\('annual', leaguePrice\) \}\);/.test(p), 'the league row from StoreKit / config');
+  // The control paywall keeps its disclosure pins (check-paywall 12 and check-paywall-gate 4h run unchanged).
+  eq((p.match(/testID="paywall-disclosure"/g) || []).length, 1, 'the control disclosure stays, once');
+});
+
+check('7c. text fits at 375 / 390 / 393 pt: each plan title beside a US price (11 glyphs) on one line in a plan row; the bullets on one line; a longer store price wraps the title, never overflows (the title shrinks, the price does not)', () => {
+  // Advance widths (pt) measured 2026-11-30 from the app's own font files
+  // (the design source's fonts/, the same TTFs as @expo-google-fonts) with
+  // a cmap + hmtx reader, no kerning: Archivo SemiBold 16 / Regular 14,
+  // IBM Plex Mono SemiBold 22 (13.2 per glyph). Display letter-spacing added.
+  const TITLE = { 'Fleeced League Pass': 157.0, 'Fleeced Pro Monthly': 150.7, 'Fleeced Pro Annual': 143.7, 'Just me': 58.3, 'My league': 74.8 };
+  const PRICE_US = 145.2; // "$99.99/year", "$24.99/year", "$4.99/month"
+  const LONGEST_BULLET = 301.6; // "A trade deck that weighs your rankings and theirs"
+  for (const screen of [375, 390, 393]) {
+    const rowInner = screen - 2 * 16 - 2 * (12 + 1) - 8; // page padding, row padding + border, gap
+    for (const [t, w] of Object.entries(TITLE)) assert(w + PRICE_US <= rowInner, `${screen}pt: "${t}" + price = ${w + PRICE_US} > ${rowInner}`);
+    assert(LONGEST_BULLET <= screen - 2 * 16 - 16 - 8, `${screen}pt: the longest bullet wraps`);
+  }
+  for (const rel of ['components/PaywallThreePlans.tsx', 'screens/LeagueUpsellScreen.tsx']) {
+    const s = strip(read(rel));
+    assert(/planLeft: \{ flex: 1, minWidth: 0/.test(s) && /price: \{ flexShrink: 0, textAlign: 'right' \}/.test(s), `${rel}: the title shrinks, the price never does`);
+  }
+});
+
+// ── run ───────────────────────────────────────────────────────────────────
+(async () => {
+  console.log('check-league-upsell');
+  for (const t of tests) {
+    try {
+      await t.fn();
+      passes += 1;
+      console.log(`  ok   ${t.name}`);
+    } catch (e) {
+      failures += 1;
+      console.log(`  FAIL ${t.name}\n       ${String(e && e.message).split('\n').join('\n       ')}`);
+    }
+  }
+  console.log(`\n${passes} passed, ${failures} failed`);
+  process.exit(failures ? 1 : 0);
+})();

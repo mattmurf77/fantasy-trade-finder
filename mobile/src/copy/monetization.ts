@@ -14,6 +14,13 @@
 // source text since 2026-11-25: the owner KEPT ESPN send and the Win Now
 // trade search for launch ("Restore it with ESPN assumed live").
 //
+// OWNER'S WORDING (2026-11-30): the `mon.up.*` block below (the league pass
+// upsell test pages, flags `monetize.lp_upsell_*`, all dark) is the owner's
+// own wording, given directly on 2026-11-30. It has not been through the
+// marketing or legal review the rest of this file comes from. D-290
+// (living-memory/DECISIONS.md) lists what is open before production use.
+// tests/check-league-upsell.js pins this paragraph and the block's text.
+//
 // ONE RUNTIME IMPORT, on purpose: the support address (utils/supportContact,
 // a constant-only module; check-feedback-public pin 3 keeps it the only
 // literal in mobile/src). tests/check-paywall-gate.js transpiles and executes
@@ -126,6 +133,35 @@ export const MON = {
   'mon.verify.apple_only.body':
     "Use Sign in with Apple to subscribe. It's a new sign-in: reconnect your league in Settings, and nothing from this session carries over.",
 
+  // ── League pass upsell test pages (flags `monetize.lp_upsell_*`, dark) ────
+  // OWNER'S WORDING, 2026-11-30 (see the header and D-290). No price is
+  // written here: every price comes from StoreKit or the server's config.
+  // The two lines that say "free" render ONLY when StoreKit confirmed the
+  // league product's free month for this Apple ID (page C).
+  // Page A: the owner's edit of mon.pay.b1 ("rankings" for "board"), and a
+  // new fourth bullet in place of mon.pay.b4.
+  'mon.up.b1': 'A trade deck that weighs your rankings and theirs',
+  'mon.up.b4': 'Win Now and draft-slot trade moves',
+  'mon.up.lp.sub': 'Your whole league',
+  'mon.up.continue': 'Continue',
+  // Page B
+  'mon.up.who.title': "Who's it for?",
+  'mon.up.who.me': 'Just me',
+  'mon.up.who.league': 'My league',
+  // Page C (free-month copy: confirmed eligibility only)
+  'mon.up.free.title': 'You have a month free.',
+  'mon.up.free.sub': 'Why not bring the whole squad?',
+  'mon.up.row.after_free': 'After the free month',
+  // Pages C and D
+  'mon.up.why': 'Fleeced matches trades for you. It works best when your leaguemates join.',
+  'mon.up.row.pro': 'Your Pro plan',
+  'mon.up.row.included': 'Included',
+  'mon.up.see_lp': 'See the league pass',
+  'mon.up.continue_with': 'Continue with {plan}',
+  // Page D
+  'mon.up.after.title': 'Bring the whole squad?',
+  'mon.up.row.price': 'Price',
+
   // ── League pass (flag `monetize.league_pass`, dark; D-281) ────────────────
   // Wording approved per legal R29.1-R29.63 (2026-11-26). Cite as "legal
   // R29.x" (not the PRD's R29 requirement). "30 days" in R29.26, R29.53 and
@@ -232,6 +268,11 @@ export const PLAN_TITLE: Record<PlanPeriod, string> = {
   annual: 'Fleeced Pro Annual',
   monthly: 'Fleeced Pro Monthly',
 };
+
+/** The league product's title (`ftf_league_annual`), as the approved
+ *  `mon.lp.disclosure.*` lines already name it ("Fleeced League Pass for
+ *  {league_name}"). Page A's third plan row. */
+export const LEAGUE_PLAN_TITLE = 'Fleeced League Pass';
 
 export const PERIOD_SUFFIX: Record<PlanPeriod, string> = {
   annual: '/year',

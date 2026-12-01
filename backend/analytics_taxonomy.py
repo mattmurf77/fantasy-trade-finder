@@ -855,6 +855,14 @@ ALLOWED_CLIENT_EVENTS: frozenset[str] = frozenset({
     # _write_succeeded) are registered by the server PR, with their emitters.
     "fa_move_connect_shown", "fa_move_consent_shown",
     "fa_move_write_attempted", "fa_move_write_failed",
+    # ── League pass upsell test pages (flags `monetize.lp_upsell_*`, dark;
+    # D-290, 2026-11-30) ──────────────────────────────────────────────────
+    # Addendum: docs/business/analytics/2026-11-30-league-upsell-events.md.
+    # Registered in the SAME commit as the emitters (PaywallScreen.tsx and
+    # LeagueUpsellScreen.tsx); both land in analytics_queries.NON_INTENT_EVENTS
+    # in this commit — the monetization funnel is measured against the
+    # server's grant row, like the paywall_* echoes.
+    "league_upsell_viewed", "league_upsell_chosen",
 })
 
 # ---------------------------------------------------------------------------
@@ -2119,6 +2127,10 @@ CLIENT_EVENT_PROPS: dict[str, frozenset[str]] = {
     # paywall_viewed, #393 (analytics-lead's grant; registered with the M1
     # emitter, PaywallScreen.tsx): `source` is the CLOSED set
     #   first_opinion | left_deck | gate | settings | preview_end | unknown | tip_jar
+    # and, on paywall_purchase_* only, the league pass upsell pages that led
+    # to the purchase (D-290): upsell_plans | upsell_who | upsell_free |
+    # upsell_after (LeaguePassScreen's league product, or the paywall's own
+    # purchase resumed from page B or C).
     # (first_opinion / left_deck = the offer trigger after the first opinion
     # or on leaving the deck; gate = a locked action's 402 or a pre-check;
     # preview_end = the free page's end card; settings = Settings › See plans;
@@ -2281,6 +2293,15 @@ CLIENT_EVENT_PROPS: dict[str, frozenset[str]] = {
     "fa_move_write_failed":    frozenset({"surface", "error_code", "status",
                                           "attempt_id", "league_platform",
                                           "kind"}),
+    # ── League pass upsell (D-290; addendum 2026-11-30-league-upsell-events)
+    # `page` ∈ plans | who | free | after (the four test pages A–D).
+    # league_upsell_viewed `source` is the PAYWALL's entry point (the closed
+    # paywall_viewed `source` set above), so a purchase whose `source` is
+    # upsell_* can still be traced to how the paywall opened.
+    # league_upsell_chosen `choice` ∈ pro | league | close (page A sends pro
+    # or league; D sends league or close). No price, currency or league id.
+    "league_upsell_viewed":    frozenset({"page", "source"}),
+    "league_upsell_chosen":    frozenset({"page", "choice"}),
 }
 
 

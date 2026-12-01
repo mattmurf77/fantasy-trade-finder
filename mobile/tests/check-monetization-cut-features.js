@@ -70,6 +70,9 @@ const FILES = [
   'screens/LeaguePassScreen.tsx',
   'components/LeaguePassRows.tsx',
   'components/LeaguePassCoveredNotice.tsx',
+  // League pass upsell test pages (D-290).
+  'screens/LeagueUpsellScreen.tsx',
+  'components/PaywallThreePlans.tsx',
 ];
 
 // Cut for launch per the owner's calls of 2026-11-25 (keep-cut-list.md).

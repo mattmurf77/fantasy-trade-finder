@@ -398,6 +398,13 @@ NON_INTENT_EVENTS = frozenset({
     "paywall_purchase_completed",
     "paywall_purchase_failed",
     "paywall_restore",
+    # League pass upsell test pages (D-290, 2026-11-30), registered in the
+    # SAME commit as their emitters: league_upsell_viewed is an impression
+    # of a surface the user did not ask for (the paywall_viewed class);
+    # league_upsell_chosen is a choice inside the purchase funnel, which is
+    # measured against the server's grant row like the paywall_* echoes.
+    "league_upsell_viewed",
+    "league_upsell_chosen",
     # paywall_gate_hit (C8 §B, 2026-10-27, added in the SAME commit as its
     # emitter): the server's 402 at a gated route, a system outcome of a
     # request the user already made, never a choice. Props: gate,
