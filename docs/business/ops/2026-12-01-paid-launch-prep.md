@@ -6,8 +6,9 @@ supply. Paid enforcement is still off in production.
 
 The owner's instructions (2026-12-01): "merge them when ready" (pull requests 751, 752,
 753); "Add founder pricing content for page A"; "I want you to get the app submitted";
-"assign lifetime pro to all current app users". Code was written by subagents and
-reviewed in the main session.
+"assign lifetime pro to all current app users"; and, for lifetime Pro per league,
+"All leagues attached to any of these 12 users (exclude the test users ...)". Code was
+written by subagents and reviewed in the main session.
 
 All times UTC.
 
@@ -55,6 +56,29 @@ review ids by itself. The list of granted ids is kept outside the repository.
 **B6 has not followed.** The runbook runs this grant immediately before enforcement
 goes on. Accounts created between this run and B6 are not granted, so run the script
 once more just before B6; it skips everyone already granted.
+
+## Free league passes for the existing users' leagues
+
+The owner asked for lifetime Pro per league for every league of the 12 granted users,
+leaving out test users. The server already has an operator comp pass
+(`POST /api/admin/league-pass/comp`, league-pass PRD R39): no buyer, a length in days.
+There is no "forever" setting, so each pass is 36,500 days (about 100 years). A comp
+pass covers every verified manager in that league, in that league only, including
+people who join later, and it follows a Sleeper league into its next season.
+
+A one-off script kept outside the repository read the leagues through a read-only
+database connection and sent one request per league.
+
+| Time | Run | Result |
+|---|---|---|
+| 22:35 | dry run | 12 users (16 ids with aliases); 18 leagues, all season 2026: 16 Sleeper, 1 ESPN, 1 MFL; 1 skipped as seeded test data (its id is not a platform id); none already held a pass; none is the App Review league; would comp 17 |
+| 22:35 | apply | 17 created; active comp pass on read-back 17; not created 0 |
+
+Note on each pass: `lifetime comp: league of an existing user at paid launch (owner
+2026-12-01)`. The lists of ids and league names are kept outside the repository.
+
+Checked the same hour: none of the 12 granted accounts is a review id or a synthetic
+test id (the grant script had skipped 8 synthetic ids and 1 unverified entry user).
 
 ## Build 1.22.0 (204)
 
@@ -110,5 +134,3 @@ and Relationships) are unanswered. Apple's banner says a new app needs them.
   upsell checklist (`docs/plans/monetization/league-pass-upsell/scope.md` §3) and the
   review account's sign-in on the live server.
 - **Not done:** B6 and B6a; `app_store_live` is unset.
-- **Asked for, waiting on league names:** operator comp passes for whole leagues
-  (`POST /api/admin/league-pass/comp`, a length in days with no upper limit).
