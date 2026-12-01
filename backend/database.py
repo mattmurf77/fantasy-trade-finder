@@ -2820,7 +2820,7 @@ analytics_segments_table = Table("analytics_segments", metadata,
 # The layer salt is minted once per layer and NEVER rotated while any
 # experiment in the layer is un-decided (rotating it reshuffles every bucket).
 experiment_layers_table = Table("experiment_layers", metadata,
-    Column("layer",      String, primary_key=True),   # onboarding|ranking|trades_ui|engine|growth|operator
+    Column("layer",      String, primary_key=True),   # onboarding|ranking|trades_ui|engine|growth|operator|monetization
     Column("salt",       String, nullable=False),      # secrets.token_hex(16), IMMUTABLE
     Column("created_at", String, nullable=False),
 )
@@ -5554,8 +5554,10 @@ def backfill_anchor_unlocked_formats(min_overrides: int) -> int:
 
 
 # `operator` (2026-11-25): allowlist operator rollouts (experiments.RESERVED_LAYERS).
+# `monetization` (2026-11-30, D-291): paywall and purchase tests.
 # Seeded on boot by _seed_experiment_layers (insert-if-missing, existing salts untouched).
-EXPERIMENT_LAYERS = ("onboarding", "ranking", "trades_ui", "engine", "growth", "operator")
+EXPERIMENT_LAYERS = ("onboarding", "ranking", "trades_ui", "engine", "growth", "operator",
+                     "monetization")
 
 
 def _layer_salt(layer: str) -> str:

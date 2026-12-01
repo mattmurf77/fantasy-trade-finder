@@ -30,12 +30,13 @@ import json
 import os
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import insert, select, text, update
 
 from . import database as db
 from .feature_flags import is_enabled
+from .review_world import is_review_id
 
 # ---------------------------------------------------------------------------
 # Attribute registry (FR-33b) — name → (source, unit_types it's available for)
@@ -66,6 +67,8 @@ METRIC_CATALOG = {
     "activation_rate", "ttfv_p50", "empty_deck_rate", "insult_rate",
     "crash_free_core_loop", "wat", "like_rate", "board_completion_rate",
     "trades_generated_count", "send_success_rate", "match_rate",
+    # Purchases (D-291), scored on exposed units: see _PURCHASE_SOURCES.
+    "pro_purchase_rate", "league_pass_purchase_rate", "purchase_rate",
 }
 # The five binding PFO guardrails, auto-attached to every experiment (FR-45).
 PFO_GUARDRAILS = ["activation_rate", "ttfv_p50", "empty_deck_rate",
@@ -76,8 +79,11 @@ PFO_GUARDRAILS = ["activation_rate", "ttfv_p50", "empty_deck_rate",
 # full-range running rollout in production, so these get their own layer; the
 # same in-layer exclusivity applies, and validate_spec requires
 # is_tester_allowlist targeting so the layer can never reach real users.
+# `monetization` (2026-11-30, D-291): paywall and purchase tests (first: the
+# league pass upsell experiment). Real users, so no targeting rule of its own.
 # Must match database.EXPERIMENT_LAYERS (seeded salts); a test pins that.
-RESERVED_LAYERS = ("onboarding", "ranking", "trades_ui", "engine", "growth", "operator")
+RESERVED_LAYERS = ("onboarding", "ranking", "trades_ui", "engine", "growth", "operator",
+                   "monetization")
 _STATUS = ("draft", "running", "paused", "stopped", "decided")
 _LEGAL_EDGES = {
     ("draft", "running"),
@@ -480,6 +486,20 @@ def validate_spec(spec: dict, *, for_launch: bool = False):
     if layer == "operator" and (spec.get("targeting") or {}).get("is_tester_allowlist") is not True:
         errs.append("operator_layer_requires_tester_allowlist: targeting must include "
                     "\"is_tester_allowlist\": true")
+    # An exposure-scored metric counts only units with an experiment_exposed
+    # row. The app writes one only for a flag key an arm's client_config.flags
+    # lists, so every arm (control too) must list the same keys, or one arm
+    # records exposure and another does not.
+    if pm in EXPOSURE_SCORED_METRICS and len(variants) >= 2:
+        keysets = set()
+        for v in variants:
+            cfg = v.get("client_config")
+            flags = cfg.get("flags") if isinstance(cfg, dict) else None
+            keysets.add(frozenset(flags) if isinstance(flags, dict) and flags else None)
+        if None in keysets or len(keysets) != 1:
+            errs.append(f"exposure_metric_requires_same_flag_keys: {pm!r} is scored on "
+                        f"experiment_exposed, so every variant, control included, must "
+                        f"list the same non-empty set of keys in client_config.flags")
     if for_launch:
         try:
             with db.ro_engine.connect() as conn:
@@ -637,6 +657,119 @@ _METRIC_EVENTS = {
     "insult_rate": ["trade_flagged"],
 }
 
+# Purchase metrics (D-291): an `entitlement_granted` row whose props.source is
+# in the set. Individual plans are the App Store individual sources; `stripe`
+# (web checkout) and `trial` (no writer today; an App Store free month arrives
+# as apple_iap) cannot come from the iOS paywall, so they never count.
+_PRO_SOURCES = frozenset({"apple_iap", "founder_iap", "season_pass_iap"})
+_LEAGUE_SOURCES = frozenset({"league_pass_iap"})
+_PURCHASE_SOURCES = {
+    "pro_purchase_rate": _PRO_SOURCES,
+    "league_pass_purchase_rate": _LEAGUE_SOURCES,
+    "purchase_rate": _PRO_SOURCES | _LEAGUE_SOURCES,
+}
+# Scored on exposed units (an experiment_exposed row), not assigned units.
+EXPOSURE_SCORED_METRICS = frozenset(_PURCHASE_SOURCES)
+
+_EXPOSURE_NOTE = (
+    "Population: units assigned to the arm with an experiment_exposed row for this "
+    "experiment and their assigned variant at or after this version's assignment and, "
+    "once the version has ended, no later than its end (the app writes it when a screen "
+    "first reads an overlaid flag); `assigned` is shown for reference. App Review seats "
+    "are left out of both. Success: an entitlement_granted row whose source matches the "
+    "metric at or after the unit's first exposure, with no end (a purchase after the "
+    "version ended, by a unit exposed during it, still counts). Limits: "
+    "entitlement_granted fires only on a user's first grant of a product in a lane, so a "
+    "re-subscribe to a product the user held before (an updated row) does not count; "
+    "sandbox purchases count (TestFlight testers, and App Review on an account that is "
+    "not a review seat); a free-month start counts as a purchase.")
+
+
+def _parse_ts(raw):
+    """ISO timestamp → aware datetime, or None when it cannot be read."""
+    try:
+        t = datetime.fromisoformat(str(raw))
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _parse_props(raw) -> dict:
+    """user_events.props (JSON text) → dict. Anything else → {} (never raises)."""
+    try:
+        p = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        return {}
+    return p if isinstance(p, dict) else {}
+
+
+def _exposed_success(conn, key, version, metric_key, ended_at=None):
+    """For each variant: {assigned, n, success}. n = assigned units with an
+    experiment_exposed row for this key and their variant at or after their
+    assignment and, when the version has ended, no later than `ended_at` (the
+    row carries no version, so a later version's exposures must not leak in);
+    success = one of them has a matching entitlement_granted row at
+    or after its first exposure. Reads each event type once (no per-unit query)
+    and matches in Python, so props parse the same on SQLite and Postgres.
+    Also returns the count of exposure rows whose variant disagrees with the
+    unit's assignment (left out; a non-zero count is a data problem).
+    App Review seats (review_world.is_review_id) are left out entirely: they
+    are verified users who buy every product in the sandbox."""
+    sources = _PURCHASE_SOURCES[metric_key]
+    a = db.experiment_assignments_table
+    by_variant: dict[str, dict] = {}
+    assigned: dict[str, tuple] = {}
+    for r in conn.execute(select(a.c.variant, a.c.unit_id, a.c.assigned_at).where(
+            a.c.experiment_key == key, a.c.version == version)).mappings():
+        if is_review_id(r["unit_id"]):
+            continue
+        d = by_variant.setdefault(r["variant"], {"assigned": 0, "n": 0, "success": 0})
+        d["assigned"] += 1
+        at = _parse_ts(r["assigned_at"])
+        if at is not None:
+            assigned[r["unit_id"]] = (r["variant"], at)
+    if not assigned:
+        return by_variant, 0
+    # Coarse SQL floor (a day of slack for mixed ISO spellings); exact in Python.
+    floor = (min(at for _, at in assigned.values()) - timedelta(days=1)).isoformat()
+    end = _parse_ts(ended_at) if ended_at else None
+    ue = db.user_events_table
+
+    def _rows(event_type):
+        return conn.execute(select(ue.c.user_id, ue.c.occurred_at, ue.c.props).where(
+            ue.c.event_type == event_type, ue.c.occurred_at >= floor)).fetchall()
+
+    first: dict[str, datetime] = {}
+    mismatched = 0
+    for uid, occurred_at, raw in _rows("experiment_exposed"):
+        if uid not in assigned:
+            continue
+        props = _parse_props(raw)
+        if props.get("experiment") != key:
+            continue
+        variant, at = assigned[uid]
+        t = _parse_ts(occurred_at)
+        if t is None or t < at or (end is not None and t > end):
+            continue
+        if props.get("variant") != variant:
+            mismatched += 1
+            continue
+        if uid not in first or t < first[uid]:
+            first[uid] = t
+    bought = set()
+    for uid, occurred_at, raw in _rows("entitlement_granted"):
+        if uid not in first or uid in bought:
+            continue
+        t = _parse_ts(occurred_at)
+        source = _parse_props(raw).get("source")
+        if t is not None and t >= first[uid] and isinstance(source, str) and source in sources:
+            bought.add(uid)
+    for uid in first:
+        d = by_variant[assigned[uid][0]]
+        d["n"] += 1
+        d["success"] += 1 if uid in bought else 0
+    return by_variant, mismatched
+
 
 def _variant_success(conn, key, version, metric_key):
     """For each variant: (assigned_n, success_n) where success = an assigned
@@ -670,25 +803,41 @@ def _variant_success(conn, key, version, metric_key):
     return by_variant, events
 
 
-def readout(key: str, version: int | None = None) -> dict:
-    """Decision-grade readout: per-variant primary-metric proportions, the
-    two-proportion z vs control, SRM, guardrail deltas, and a verdict withheld
-    until horizon / suppressed on SRM red / honest below minimum n."""
+def readout(key: str, version: int | None = None, metric: str | None = None) -> dict:
+    """Decision-grade readout: per-variant proportions for `metric` (default:
+    the primary metric), the two-proportion z vs control, SRM, guardrail deltas,
+    and a verdict withheld until horizon / suppressed on SRM red / honest below
+    minimum n. The verdict belongs to the primary metric only. Purchase metrics
+    (EXPOSURE_SCORED_METRICS) are scored on exposed units, and SRM runs on them."""
     from . import analytics_stats as st
     exp = get_experiment(key, version)
     if not exp:
         raise ExperimentError("not_found")
     if exp["status"] == "draft":
         raise ExperimentError("not_started")
+    primary = exp["primary_metric"]
+    metric = primary if metric is None else metric
+    if metric not in METRIC_CATALOG:
+        raise ExperimentError(f"metric_unknown: {metric!r} not in the program-plan catalog")
+    exposure_scored = metric in EXPOSURE_SCORED_METRICS
     version = exp["version"]
     variants = json.loads(exp["variants_json"] or "[]")
     weights = [int(v["weight_bp"]) for v in variants]
     names = [v["name"] for v in variants]
     with db.ro_engine.connect() as conn:
-        by_variant, events = _variant_success(conn, key, version, exp["primary_metric"])
+        if exposure_scored:
+            by_variant, mismatched = _exposed_success(conn, key, version, metric,
+                                                      exp.get("ended_at"))
+            events = ["entitlement_granted"]
+        else:
+            by_variant, events = _variant_success(conn, key, version, metric)
     arms = [{"variant": n,
              "n": by_variant.get(n, {}).get("n", 0),
              "success": by_variant.get(n, {}).get("success")} for n in names]
+    if exposure_scored:
+        for arm in arms:
+            arm["assigned"] = by_variant.get(arm["variant"], {}).get("assigned", 0)
+            arm["success"] = arm["success"] or 0
     observed = [a["n"] for a in arms]
     srm = st.srm_check(observed, weights) if sum(observed) else {
         "chi2": None, "df": None, "p_value": None, "red": False}
@@ -711,8 +860,19 @@ def readout(key: str, version: int | None = None) -> dict:
     below_min = total_n < min_n * len(arms)
     verdict = None
     banner = None
-    if srm.get("red"):
+    unexposed = [a["variant"] for a in arms if exposure_scored and a["n"] == 0]
+    if unexposed:
+        banner = (f"No exposed units for arm(s) {', '.join(unexposed)} (no matching "
+                  f"experiment_exposed rows): those arms score n=0, not their assigned "
+                  f"units; verdict suppressed.")
+    elif srm.get("red"):
         banner = "SRM detected (p<.001) — data-quality issue; verdict suppressed."
+    elif metric != primary:
+        banner = (f"No verdict: the verdict belongs to the primary metric ({primary}); "
+                  f"these are the numbers for {metric}.")
+        if below_min:
+            banner += (f" n={total_n} across {len(arms)} arms is also below the minimum "
+                       f"for a trustworthy read; treat the p-values as counts only.")
     elif below_min:
         banner = (f"n={total_n} across {len(arms)} arms — below the minimum for a "
                   f"trustworthy verdict at beta scale; showing counts only.")
@@ -726,16 +886,20 @@ def readout(key: str, version: int | None = None) -> dict:
         verdict = ("ship:" + max(sig, key=lambda r: r["lift_abs"])["variant"]
                    if sig else "no_winner")
 
-    return {
+    out = {
         "key": key, "version": version, "status": exp["status"],
-        "primary_metric": exp["primary_metric"],
+        "primary_metric": primary, "metric": metric,
         "arms": arms, "results": results, "srm": srm,
-        "exposure_note": "assignment used as exposure proxy (experiment_exposed "
-                         "dark until the client SDK ships) — dilution not yet separable",
+        "exposure_note": _EXPOSURE_NOTE if exposure_scored else (
+            "assignment used as exposure proxy (experiment_exposed "
+            "dark until the client SDK ships) — dilution not yet separable"),
         "guardrails": json.loads(exp["guardrails_json"] or "[]"),
         "verdict": verdict, "banner": banner,
         "decision": exp["decision"], "decision_rationale": exp["decision_rationale"],
     }
+    if exposure_scored:
+        out["exposure_variant_mismatch"] = mismatched
+    return out
 
 
 def preview(spec: dict) -> dict:

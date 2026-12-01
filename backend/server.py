@@ -18018,7 +18018,7 @@ def admin_experiment_readout_route(key):
     from . import experiments as X
     v = request.args.get("version", type=int)
     try:
-        return jsonify(X.readout(key, v))
+        return jsonify(X.readout(key, v, metric=request.args.get("metric") or None))
     except Exception as e:
         return _exp_err(e)
 

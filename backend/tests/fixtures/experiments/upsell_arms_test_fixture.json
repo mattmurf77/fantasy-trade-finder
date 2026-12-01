@@ -1,0 +1,35 @@
+{
+  "_note": "Test fixture for backend/tests/test_league_upsell_experiment.py. Not a planned experiment: by the owner's ruling of 2026-12-01 the upsell pages are the default, so there is no upsell-free control to test against. Do not post it.",
+  "key": "fixture_upsell_arms",
+  "layer": "monetization",
+  "unit_type": "account",
+  "bucket_start": 0,
+  "bucket_end": 10000,
+  "targeting": {"verified": true},
+  "variants": [
+    {"name": "control", "weight_bp": 2000,
+     "client_config": {"flags": {"monetize.lp_upsell_plans": false, "monetize.lp_upsell_who": false,
+                                 "monetize.lp_upsell_free": false, "monetize.lp_upsell_after": false}}},
+    {"name": "plans", "weight_bp": 2000,
+     "client_config": {"flags": {"monetize.lp_upsell_plans": true, "monetize.lp_upsell_who": false,
+                                 "monetize.lp_upsell_free": false, "monetize.lp_upsell_after": false}}},
+    {"name": "who", "weight_bp": 2000,
+     "client_config": {"flags": {"monetize.lp_upsell_plans": false, "monetize.lp_upsell_who": true,
+                                 "monetize.lp_upsell_free": false, "monetize.lp_upsell_after": false}}},
+    {"name": "free", "weight_bp": 2000,
+     "client_config": {"flags": {"monetize.lp_upsell_plans": false, "monetize.lp_upsell_who": false,
+                                 "monetize.lp_upsell_free": true, "monetize.lp_upsell_after": false}}},
+    {"name": "after", "weight_bp": 2000,
+     "client_config": {"flags": {"monetize.lp_upsell_plans": false, "monetize.lp_upsell_who": false,
+                                 "monetize.lp_upsell_free": false, "monetize.lp_upsell_after": true}}}
+  ],
+  "primary_metric": "league_pass_purchase_rate",
+  "guardrails": ["pro_purchase_rate", "purchase_rate"],
+  "exposure_surface": "paywall",
+  "scope": {"event_types": [
+    "paywall_viewed", "paywall_purchase_initiated", "paywall_purchase_completed",
+    "paywall_purchase_failed", "paywall_restore",
+    "league_upsell_viewed", "league_upsell_chosen"
+  ]},
+  "hypothesis": "Test fixture: an exposure-scored spec with one arm per upsell page and an arm with all four flags off."
+}
