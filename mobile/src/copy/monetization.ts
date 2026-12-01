@@ -361,6 +361,20 @@ export function founderComparison(
   return scheduledPrice;
 }
 
+/** The Founder price comparison's two labels and its spoken label. Both
+ *  paywall layouts use these (the old paywall's pair and page A's two rows),
+ *  so the words cannot drift apart. `date` is the paywall's one formatting
+ *  of the config's `closes_at` (screens/PaywallScreen.tsx `nextDate`). */
+export const FOUNDER_PRICE_LABEL = 'Founder price';
+
+export function newSubscribersLabel(date: string): string {
+  return `New subscribers from ${date}`;
+}
+
+export function founderComparisonA11y(founderPrice: string, date: string, nextPrice: string): string {
+  return `${FOUNDER_PRICE_LABEL}: ${founderPrice}. ${newSubscribersLabel(date)}: ${nextPrice}.`;
+}
+
 /** `mon.pay.plan.annual`'s sub line: "$2.09/month, billed yearly. 58% less
  *  than 12 months at $4.99." Built ONLY from live StoreKit prices (both
  *  products from the same storefront); null without them, so a server

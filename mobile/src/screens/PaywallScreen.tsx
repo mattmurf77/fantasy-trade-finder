@@ -44,8 +44,9 @@ import { claimFounderWelcome, clubWindowOpen } from './FounderWelcomeScreen';
 import { LeaguePassOtherLeagueLine, LeaguePassPaywallEntry } from '../components/LeaguePassRows';
 import { claimFirst, claimUpsell, runUpsellStep, useLeagueUpsell } from '../state/leagueUpsell';
 import { afterStepAllowed, UPSELL_SOURCE } from '../utils/leagueUpsell';
-import PaywallThreePlans, { type ThreePlansRow } from '../components/PaywallThreePlans';
+import PaywallThreePlans, { type FounderPair, type ThreePlansRow } from '../components/PaywallThreePlans';
 import {
+  FOUNDER_PRICE_LABEL,
   FOUNDER_TAG,
   LEAGUE_PLAN_TITLE,
   MON,
@@ -54,8 +55,10 @@ import {
   ctaLabel,
   disclosure,
   founderComparison,
+  founderComparisonA11y,
   headlineFor,
   inviteeContext,
+  newSubscribersLabel,
   offerBodyFor,
   planPeriod,
   pricePerPeriod,
@@ -132,7 +135,9 @@ import {
 //     so the control layout never flashes first), this screen renders
 //     components/PaywallThreePlans with its own state and handlers; the
 //     league row's button opens LeaguePass (no B or C), a Pro row's is this
-//     purchase.
+//     purchase. In the club window, with a Pro row selected, page A shows
+//     the same Founder price comparison as this layout (`founderPair`, one
+//     value for both), as two rows; never the Founding GMs block (D-293).
 //
 // #188 — this is a MODAL. Modals are the documented FeedbackFAB exception, so
 // there is deliberately no FeedbackFAB here.
@@ -572,6 +577,15 @@ export default function PaywallScreen({ navigation, route }: any) {
   const nextDate = nextPrice && closesAt
     ? new Date(closesAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
     : null;
+  // The Founder price comparison for the selected Pro plan: one value for
+  // both layouts (the old paywall's pair, page A's two rows, D-293).
+  const founderPair: FounderPair | null = selected && nextPrice && nextDate
+    ? {
+      founderPrice: pricePerPeriod(selected.period, selected.price),
+      date: nextDate,
+      nextPrice: pricePerPeriod(selected.period, nextPrice),
+    }
+    : null;
   // Dynamic Type: past half the window, the block joins the scroll's end.
   const unanchored = blockHeight > 0 && blockHeight > windowHeight * 0.5;
 
@@ -643,22 +657,22 @@ export default function PaywallScreen({ navigation, route }: any) {
         <View style={styles.summary} testID="paywall-summary">
           {/* The selected price, at 22 pt against the button's 14 pt label:
               the prominence legal's CTA rule reads (R28.8 #3). */}
-          {nextPrice && nextDate ? (
+          {founderPair ? (
             <View
               style={styles.pricePair}
               testID="paywall-founder-comparison"
               accessible
-              accessibilityLabel={`Founder price: ${pricePerPeriod(selected.period, selected.price)}. New subscribers from ${nextDate}: ${pricePerPeriod(selected.period, nextPrice)}.`}
+              accessibilityLabel={founderComparisonA11y(founderPair.founderPrice, founderPair.date, founderPair.nextPrice)}
             >
               <View>
-                <ChalkText variant="bodySm">New subscribers from {nextDate}</ChalkText>
+                <ChalkText variant="bodySm">{newSubscribersLabel(founderPair.date)}</ChalkText>
                 <ChalkText variant="bodySm" style={styles.scheduledPrice}>
-                  {pricePerPeriod(selected.period, nextPrice)}
+                  {founderPair.nextPrice}
                 </ChalkText>
               </View>
               <View>
-                <ChalkText variant="bodySm">Founder price</ChalkText>
-                <ChalkText variant="dataLg">{pricePerPeriod(selected.period, selected.price)}</ChalkText>
+                <ChalkText variant="bodySm">{FOUNDER_PRICE_LABEL}</ChalkText>
+                <ChalkText variant="dataLg">{founderPair.founderPrice}</ChalkText>
               </View>
             </View>
           ) : (
@@ -786,6 +800,7 @@ export default function PaywallScreen({ navigation, route }: any) {
             setSelectedId(id);
           }
         }}
+        founderPair={leagueOn ? null : founderPair}
         freeLine={freeLine}
         ctaLabel={leagueOn ? MON['mon.up.continue'] : ctaLabel(eligible)}
         onCta={() => {
