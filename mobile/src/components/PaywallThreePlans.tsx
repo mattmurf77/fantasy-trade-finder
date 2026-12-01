@@ -20,11 +20,13 @@ import { FOUNDER_PRICE_LABEL, MON, founderComparisonA11y, newSubscribersLabel } 
 // radio rows (Pro Annual, Pro Monthly, Fleeced League Pass with "Your whole
 // league"), the Founder price comparison as two label/value rows (D-293; the
 // caller passes it only in the club window, for a selected Pro plan with a
-// scheduled price), the free-month line for the selected row (the caller
+// scheduled price) and under them, only with them, `mon.pay.founder.keep`
+// (D-293 round 2), the free-month line for the selected row (the caller
 // passes it only when StoreKit confirmed it), one button, the four links.
 //
 // NOT shown, by D-290 (the owner's approved page): `mon.lock.free`, the
-// Founding GMs block (D-293 keeps it off), the annual per-month sub line,
+// Founding GMs block (D-293 keeps it off: no tag, no `mon.club.join`, no
+// `mon.pay.founder.price` / `.new` / `.lapse`), the annual per-month sub line,
 // the repeated price, the `disclosure()` billing sentence, and
 // the league pass link (the third row replaces it). The plan row for the
 // pass is an exception to league pass PRD R30 for this page; the row
@@ -185,6 +187,12 @@ export default function PaywallThreePlans(p: PaywallThreePlansProps) {
               <ChalkText variant="bodySm" style={[styles.kvValue, styles.scheduledPrice]}>{p.founderPair.nextPrice}</ChalkText>
             </View>
           </View>
+        ) : null}
+        {/* The keep line (D-293 round 2), only with the rows, read after them. */}
+        {p.founderPair ? (
+          <ChalkText variant="bodySm" testID="paywall-three-plans-founder-keep">
+            {MON['mon.pay.founder.keep']}
+          </ChalkText>
         ) : null}
 
         {p.freeLine ? (

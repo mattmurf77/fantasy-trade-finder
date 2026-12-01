@@ -605,7 +605,8 @@ check('7b. [shape] page A omits, by D-290, the disclosure, mon.lock.free, the Fo
   for (const [re, what] of [
     [/disclosure|paywall-disclosure/, 'the disclosure() billing sentence'],
     [/mon\.lock\.free/, 'mon.lock.free'],
-    [/mon\.club|mon\.pay\.founder|FOUNDER_TAG|FOUNDER_LINES|paywall-club|Founding|flare/, 'the Founding GMs block'],
+    [/mon\.club|mon\.pay\.founder\.(?!keep')|FOUNDER_TAG|FOUNDER_LINES|paywall-club|Founding|flare/, 'the Founding GMs block (the keep line aside)'],
+    [/Keep this price|stays active|may lose|switch plans|subscribe by|new members pay/i, 'a Founding GMs line written inline'],
     [/founderComparison\(|clubWindowOpen|closes_at|toLocaleDateString|scheduled_us_price|Date\(/, 'its own window, date or scheduled-price logic'],
     [/annualSub|annualSubLine|per.?month/i, 'the annual per-month sub line'],
     [/LeaguePassPaywallEntry|mon\.lp\.entry/, 'the league pass link'],
@@ -624,6 +625,10 @@ check('7b. [shape] page A omits, by D-290, the disclosure, mon.lock.free, the Fo
   // D-293: page A gets the old paywall's comparison value, never for the league row.
   assert(/founderPair=\{leagueOn \? null : founderPair\}/.test(p), 'page A\'s rows: the shared value, null with the league row selected');
   eq((p.match(/founderPair=/g) || []).length, 1, 'one founderPair prop (page A only)');
+  // D-293 round 2: the keep line, once, from the copy file, only with the pair.
+  eq((s.match(/mon\.pay\.founder\./g) || []).length, 1, 'one Founding GMs line on page A');
+  assert(/\{p\.founderPair \? \(\s*<ChalkText variant="bodySm" testID="paywall-three-plans-founder-keep">\s*\{MON\['mon\.pay\.founder\.keep'\]\}\s*<\/ChalkText>\s*\) : null\}/.test(s),
+    'the keep line: MON[\'mon.pay.founder.keep\'], small dim text, only while founderPair is set');
   // The control paywall keeps its disclosure pins (check-paywall 12 and check-paywall-gate 4h run unchanged).
   eq((p.match(/testID="paywall-disclosure"/g) || []).length, 1, 'the control disclosure stays, once');
 });
@@ -663,7 +668,15 @@ check('7c2. text fits at 375 / 390 / 393 / 402 pt: page A\'s two Founder rows (D
     const rowInner = screen - 2 * 16 - 8; // page padding, gap (the rows have no side padding)
     for (const [l, lw, v, vw] of ROWS) assert(lw + vw <= rowInner, `${screen}pt: "${l}" + "${v}" = ${lw + vw} > ${rowInner}`);
   }
+  // D-293 round 2: the keep line (Archivo Regular 13, 366.4 pt) wraps to two
+  // lines at 375, 390 and 393, and fits one line at 402 (370 pt wide). It is
+  // a plain wrapping text: never more than two lines, never clipped.
+  const KEEP = 366.4;
+  const wraps = [375, 390, 393, 402].filter((w) => KEEP > w - 2 * 16);
+  eq(wraps.join(), '375,390,393', 'the keep line wraps at these widths (recorded)');
+  for (const w of [375, 390, 393, 402]) assert(KEEP <= 2 * (w - 2 * 16), `${w}pt: the keep line needs more than two lines`);
   const s = strip(read('components/PaywallThreePlans.tsx'));
+  assert(!/founder-keep"[^>]*numberOfLines/.test(s), 'the keep line is never clamped');
   assert(/kvLabel: \{ flex: 1, minWidth: 0 \}/.test(s) && /kvValue: \{ flexShrink: 0, textAlign: 'right' \}/.test(s), 'the label shrinks, the value never does');
 });
 
@@ -709,11 +722,29 @@ check('7d. [executed] page A\'s Founder rows (D-293): under the plan rows, above
   // The Founding GMs block stays off page A.
   const txt = textOf(t);
   for (const w of [copy.FOUNDER_TAG, copy.MON['mon.club.join'], copy.MON['mon.pay.founder.price'], copy.MON['mon.pay.founder.new'],
-    copy.MON['mon.pay.founder.keep'], copy.MON['mon.pay.founder.lapse']]) assert(!txt.includes(w), `page A shows "${w}"`);
+    copy.MON['mon.pay.founder.lapse']]) assert(!txt.includes(w), `page A shows "${w}"`);
+  // D-293 round 2: the keep line, verbatim, small dim text, its own element
+  // right after the pair (read after it, not folded into its label).
+  const keep = byId(t, 'paywall-three-plans-founder-keep');
+  assert(keep, 'the keep line renders with the pair');
+  eq(textOf(keep), copy.MON['mon.pay.founder.keep'], 'the keep line is mon.pay.founder.keep');
+  eq(textOf(keep), 'Keep this price on your plan while your subscription stays active.', 'the keep line verbatim');
+  eq(keep.props.variant, 'bodySm', 'small dim text, as the old block\'s lines');
+  assert(!keep.props.style && !keep.props.numberOfLines, 'no style override, no clamp');
+  assert(!textOf(cmp).includes(copy.MON['mon.pay.founder.keep']), 'the keep line is not inside the pair');
+  eq(txt.split(copy.MON['mon.pay.founder.keep']).length - 1, 1, 'the keep line once');
+  const iKeep = at((x) => x.props.testID === 'paywall-three-plans-founder-keep');
+  eq(iKeep, iCmp + 1, 'the keep line directly under the rows');
+  assert(iKeep < iFree, 'the keep line above the free line');
   // No pair: no element and nothing in its place.
   const none = JSON.stringify(renderTree(A(Object.assign({}, THREE, { founderPair: null }))));
   eq(none, JSON.stringify(renderTree(A(THREE))), 'null renders exactly what no pair renders');
   assert(!none.includes('paywall-founder-comparison'), 'no rows');
+  assert(!none.includes('paywall-three-plans-founder-keep') && !none.includes(copy.MON['mon.pay.founder.keep']), 'no keep line without the rows');
+  for (const patch of [{ freeLine: 'FREE-LINE' }, { selectedId: 'l' }, { loading: true }, { statusSlot: 'STATUS' }]) {
+    const other = JSON.stringify(renderTree(A(Object.assign({}, THREE, { founderPair: null }, patch))));
+    assert(!other.includes('paywall-three-plans-founder-keep'), `no keep line without the rows (${Object.keys(patch)[0]})`);
+  }
 });
 
 check('7e. [shape + executed] one source for the comparison\'s words and date (D-293): the labels and the spoken label come from copy/monetization helpers that give the old paywall\'s words verbatim; neither layout spells them; the date is formatted once, in PaywallScreen, and both layouts read the same founderPair', () => {
@@ -1041,7 +1072,15 @@ check('8g. [executed] the old paywall stays, unchanged, with all four flags off 
 check('8h. [executed] page A\'s Founder rows follow the old paywall\'s conditions (D-293): in the club window with a scheduled price, for the selected Pro plan (Annual, then Monthly); none for the league row, outside the window, past the cut-off, or with no comparison; the old paywall shows the same labels, prices and spoken label', async () => {
   const ANNUAL = { founderPrice: '$24.99/year', date: 'Dec 1, 2027', nextPrice: '$34.99/year' };
   const MONTHLY = { founderPrice: '$4.99/month', date: 'Dec 1, 2027', nextPrice: '$6.99/month' };
-  const pairOf = (m) => JSON.stringify(m.tree.props.founderPair === undefined ? 'missing' : m.tree.props.founderPair);
+  const A = loadThree().default;
+  // The real page A rendered from the props the real paywall passes: the
+  // keep line must follow the rows (D-293 round 2).
+  const keepShown = (m) => !!byId(renderTree(A(m.tree.props)), 'paywall-three-plans-founder-keep');
+  const pairOf = (m) => {
+    const pair = m.tree.props.founderPair;
+    eq(keepShown(m), !!pair, 'the keep line exactly when the rows show');
+    return JSON.stringify(pair === undefined ? 'missing' : pair);
+  };
   let m = mountDefault({ club: true, founder: {} });
   assert(m.isA(), 'page A');
   eq(pairOf(m), JSON.stringify(ANNUAL), 'window open, Annual selected');
