@@ -12,6 +12,12 @@
 ---
 
 
+## 2026-12-01 — Upsell pages are the default (D-292), page A Founder rows (D-293), experiment tool (D-291), TestFlight 1.22.0 (204)
+
+- **What:** the owner ruled the league pass upsell pages are the baseline, so the four `monetize.lp_upsell_*` flags are on by default and page A no longer shuts out B, C and D (PR #753). Page A shows the Founder price comparison as two rows plus the keep line (PR #754). `dev.review_account` is on (PR #751). The experiment tool gained a `monetization` layer and purchase metrics scored on exposed units (PR #752); the five-way test it was built for will not run.
+- **Operations:** lifetime Pro granted to the 12 existing users. Build 204 is attached to version 1.22.0 in App Store Connect with new review notes and a review screenshot on each subscription. Record: `docs/business/ops/2026-12-01-paid-launch-prep.md`.
+- **Open:** not submitted (content rights and the review sign-in are the owner's); `REVIEW_ACCOUNT_NAMES` unset; paid enforcement (runbook B6) off; nothing run on a device; D-292's wording items.
+
 ## 2026-11-28 — Home tiles tidy (D-289), branch `fix/home-tiles-tidy`
 
 - **What:** the playoff card's percentage and projected pick now sit on one centred line (the real cause: a wrapping 40pt value line packed the lone pick at its top; fix `alignContent: 'center'`), and the "likely 1.01–1.02" note and its info sentence are gone from Home. Next move shows only "Sell D. Kincaid (TE)" / "Buy … from …" with an info button that opens one row, "Projected pick · 1.02 → 1.01" (or top-3 / playoff chance). The info tap never runs Find trades.
