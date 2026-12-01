@@ -1038,7 +1038,7 @@ check('8g. [executed] the old paywall stays, unchanged, with all four flags off 
   }
 });
 
-check('8h. [executed] page A\'s Founder rows follow the old paywall\'s conditions (D-293): in the club window with a scheduled price, for the selected Pro plan (Annual, then Monthly); none for the league row, outside the window, past the cut-off, or with no comparison; the same value the old paywall shows', async () => {
+check('8h. [executed] page A\'s Founder rows follow the old paywall\'s conditions (D-293): in the club window with a scheduled price, for the selected Pro plan (Annual, then Monthly); none for the league row, outside the window, past the cut-off, or with no comparison; the old paywall shows the same labels, prices and spoken label', async () => {
   const ANNUAL = { founderPrice: '$24.99/year', date: 'Dec 1, 2027', nextPrice: '$34.99/year' };
   const MONTHLY = { founderPrice: '$4.99/month', date: 'Dec 1, 2027', nextPrice: '$6.99/month' };
   const pairOf = (m) => JSON.stringify(m.tree.props.founderPair === undefined ? 'missing' : m.tree.props.founderPair);
@@ -1069,6 +1069,15 @@ check('8h. [executed] page A\'s Founder rows follow the old paywall\'s condition
   const cmp = byId(old.tree, 'paywall-founder-comparison');
   assert(cmp, 'the old paywall\'s comparison');
   eq(cmp.props.accessibilityLabel, copy.founderComparisonA11y(ANNUAL.founderPrice, ANNUAL.date, ANNUAL.nextPrice), 'the same prices, date and words as page A');
+  eq(cmp.props.accessibilityLabel, 'Founder price: $24.99/year. New subscribers from Dec 1, 2027: $34.99/year.', 'the old paywall\'s spoken label, verbatim');
+  // What the old pair SHOWS: its two labels and two prices, read from the
+  // rendered text, the same words and values as page A's rows (7d renders
+  // those from the same helpers). Order on screen: the scheduled pair, then
+  // the Founder pair.
+  const shown = findAll(cmp, (x) => x.type === 'ChalkText').map((x) => textOf(x));
+  eq(JSON.stringify(shown), JSON.stringify([copy.newSubscribersLabel(ANNUAL.date), ANNUAL.nextPrice, copy.FOUNDER_PRICE_LABEL, ANNUAL.founderPrice]),
+    'the old pair\'s labels and prices');
+  eq(JSON.stringify(shown), JSON.stringify(['New subscribers from Dec 1, 2027', '$34.99/year', 'Founder price', '$24.99/year']), 'the old pair, verbatim');
   assert(byId(old.tree, 'paywall-club'), 'the old paywall keeps its Founding GMs block');
 });
 
