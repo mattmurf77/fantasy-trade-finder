@@ -27,7 +27,7 @@ Both keys are needed, and `CRON_SECRET` must be set (production already requires
    - Seat 1 plays Red Zone Rally and seat 2 plays Hail Mary Tuesday.
    - Saving restarts the service.
 3. **Flag `dev.review_account`.**
-   - Preferred: a one-line pull request that changes `"dev.review_account": false` to `true` in `config/features.json`, merged and deployed.
+   - Preferred: a small pull request that changes `"dev.review_account": false` to `true` in `config/features.json`, merged and deployed. The same line changes in the three flag fixtures that carry the key (`backend/tests/fixtures/flags/release.json`, `onboarding-v2.json`, `profiles-on.json`): `release.json` must mirror `config/features.json` exactly, or `test_seed_ui_test_db` fails. Update the flag's row in `docs/config-reference.md` too.
    - Alternative: add `"dev.review_account": true` to the existing `FTF_FLAGS` JSON on Render. Keep every other key exactly as it is (G-076).
 4. Check it on the live server with the app, not curl:
    - sign in with the name, and Home shows Gridiron Dynasty League;
@@ -44,7 +44,7 @@ Both keys are needed, and `CRON_SECRET` must be set (production already requires
 
 ## Switch off
 
-- Set the flag back to false, or empty `REVIEW_ACCOUNT_NAMES`.
+- Set the flag back to false (the same four files as in "Switch on"), or empty `REVIEW_ACCOUNT_NAMES`.
 - Every review session ends at its next request. The cleanup sweep runs every 5 minutes, and `POST /api/feature-flags/reload` also ends them.
 - Durable session rows are refused and deleted.
 - With the gate off, every review-world URL is still answered locally with Sleeper's own "not found" shapes, so these ids never reach Sleeper in either state.

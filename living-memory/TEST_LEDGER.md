@@ -1,3 +1,9 @@
+## 2026-11-30 — App Review sign-in: flag `dev.review_account` on, branch `chore/review-account-flag-on`
+
+- **What changed:** `dev.review_account` is `true` in `config/features.json` and in the three flag fixtures that carry the key (`release.json` must mirror `config/features.json`; `onboarding-v2.json` and `profiles-on.json` follow it, as in earlier switch-ons). `docs/config-reference.md` and the runbook's switch-on and switch-off steps say which files change. No code change. This is step 3 of `docs/plans/review-account/runbook.md`; the sign-in stays closed until env `REVIEW_ACCOUNT_NAMES` holds a name, which the owner sets on Render.
+- **Backend (Python 3.12, league-pass venv, on `439f3305` plus the flip):** the 226 test files that name the flag system, the flag fixtures, the analytics queries or the review world: **6543 passed, 2 skipped, 0 failed**. The same 226 files before the flip, on `439f3305`: 6543 passed, 2 skipped.
+- **Not verified:** the sign-in on the live server (runbook step 4: with the app, after the name is set).
+
 ## 2026-11-30 — League pass upsell test pages (D-290), branch `feat/league-pass-upsell-test`
 
 - **Mobile:** `npx tsc --noEmit` clean; `mobile/tests/check-*.js` **214/214** exit 0 (new `check-league-upsell`, 21 checks: executes the gate, precedence (incl. no page without a league price), league row, once-per-user keys, the claims and the B/C hand-off with its 450 ms dismissal wait, and the A / B / C / D views under a fake React; pins the flags-off paywall, the step screen's self-guards and no purchase path, A's omissions by D-290, copy, flags, events, and text fit at 375/390/393 from the app's font metrics). `check-paywall` 14, `check-paywall-gate` 115 (stubs the new import with the flags off; 9d accepts the welcome's `then` and the D branch), `check-league-pass` 29, `check-monetization-cut-features` 2 (scans the two new files). `scripts/testid-lint.sh` OK.
