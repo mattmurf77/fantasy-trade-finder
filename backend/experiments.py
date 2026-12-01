@@ -36,6 +36,7 @@ from sqlalchemy import insert, select, text, update
 
 from . import database as db
 from .feature_flags import is_enabled
+from .review_world import is_review_id
 
 # ---------------------------------------------------------------------------
 # Attribute registry (FR-33b) — name → (source, unit_types it's available for)
@@ -672,10 +673,12 @@ EXPOSURE_SCORED_METRICS = frozenset(_PURCHASE_SOURCES)
 
 _EXPOSURE_NOTE = (
     "Population: units assigned to the arm with an experiment_exposed row for this "
-    "experiment and their assigned variant at or after this version's assignment (the "
-    "app writes it when a screen first reads an overlaid flag); `assigned` is shown for "
-    "reference. Success: an entitlement_granted row whose source matches the metric at "
-    "or after the unit's first exposure. Limits: entitlement_granted fires only on a "
+    "experiment and their assigned variant at or after this version's assignment and, "
+    "once the version has ended, no later than its end (the app writes it when a screen "
+    "first reads an overlaid flag); `assigned` is shown for reference. App Review seats "
+    "are left out of both. Success: an entitlement_granted row whose source matches the "
+    "metric at or after the unit's first exposure, with no end (a purchase after the "
+    "version ended, by a unit exposed during it, still counts). Limits: entitlement_granted fires only on a "
     "user's first grant of a product in a lane, so a re-subscribe to a product the user "
     "held before (an updated row) does not count; sandbox purchases (TestFlight, App "
     "Review) count; a free-month start counts as a purchase.")
@@ -699,20 +702,26 @@ def _parse_props(raw) -> dict:
     return p if isinstance(p, dict) else {}
 
 
-def _exposed_success(conn, key, version, metric_key):
+def _exposed_success(conn, key, version, metric_key, ended_at=None):
     """For each variant: {assigned, n, success}. n = assigned units with an
     experiment_exposed row for this key and their variant at or after their
-    assignment; success = one of them has a matching entitlement_granted row at
+    assignment and, when the version has ended, no later than `ended_at` (the
+    row carries no version, so a later version's exposures must not leak in);
+    success = one of them has a matching entitlement_granted row at
     or after its first exposure. Reads each event type once (no per-unit query)
     and matches in Python, so props parse the same on SQLite and Postgres.
     Also returns the count of exposure rows whose variant disagrees with the
-    unit's assignment (left out; a non-zero count is a data problem)."""
+    unit's assignment (left out; a non-zero count is a data problem).
+    App Review seats (review_world.is_review_id) are left out entirely: they
+    are verified users who buy every product in the sandbox."""
     sources = _PURCHASE_SOURCES[metric_key]
     a = db.experiment_assignments_table
     by_variant: dict[str, dict] = {}
     assigned: dict[str, tuple] = {}
     for r in conn.execute(select(a.c.variant, a.c.unit_id, a.c.assigned_at).where(
             a.c.experiment_key == key, a.c.version == version)).mappings():
+        if is_review_id(r["unit_id"]):
+            continue
         d = by_variant.setdefault(r["variant"], {"assigned": 0, "n": 0, "success": 0})
         d["assigned"] += 1
         at = _parse_ts(r["assigned_at"])
@@ -722,6 +731,7 @@ def _exposed_success(conn, key, version, metric_key):
         return by_variant, 0
     # Coarse SQL floor (a day of slack for mixed ISO spellings); exact in Python.
     floor = (min(at for _, at in assigned.values()) - timedelta(days=1)).isoformat()
+    end = _parse_ts(ended_at) if ended_at else None
     ue = db.user_events_table
 
     def _rows(event_type):
@@ -738,7 +748,7 @@ def _exposed_success(conn, key, version, metric_key):
             continue
         variant, at = assigned[uid]
         t = _parse_ts(occurred_at)
-        if t is None or t < at:
+        if t is None or t < at or (end is not None and t > end):
             continue
         if props.get("variant") != variant:
             mismatched += 1
@@ -815,7 +825,8 @@ def readout(key: str, version: int | None = None, metric: str | None = None) -> 
     names = [v["name"] for v in variants]
     with db.ro_engine.connect() as conn:
         if exposure_scored:
-            by_variant, mismatched = _exposed_success(conn, key, version, metric)
+            by_variant, mismatched = _exposed_success(conn, key, version, metric,
+                                                      exp.get("ended_at"))
             events = ["entitlement_granted"]
         else:
             by_variant, events = _variant_success(conn, key, version, metric)
@@ -858,6 +869,9 @@ def readout(key: str, version: int | None = None, metric: str | None = None) -> 
     elif metric != primary:
         banner = (f"No verdict: the verdict belongs to the primary metric ({primary}); "
                   f"these are the numbers for {metric}.")
+        if below_min:
+            banner += (f" n={total_n} across {len(arms)} arms is also below the minimum "
+                       f"for a trustworthy read; treat the p-values as counts only.")
     elif below_min:
         banner = (f"n={total_n} across {len(arms)} arms — below the minimum for a "
                   f"trustworthy verdict at beta scale; showing counts only.")

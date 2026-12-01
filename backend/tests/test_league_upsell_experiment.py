@@ -71,10 +71,11 @@ def engine(monkeypatch):
 
 
 def _exp(eng, key, variants, primary, *, status="stopped", layer="monetization",
-         version=1):
+         version=1, ended_at=None):
     with eng.begin() as c:
         c.execute(insert(db.experiments_table).values(
             key=key, version=version, layer=layer, status=status, unit_type="account",
+            ended_at=ended_at,
             bucket_start=0, bucket_end=10000, targeting_json="{}",
             variants_json=json.dumps(variants), primary_metric=primary,
             guardrails_json="[]", exposure_surface="paywall", scope_json="{}",
@@ -314,6 +315,47 @@ def test_exposure_must_be_this_experiment_this_variant_and_after_this_assignment
     assert ro["exposure_variant_mismatch"] == 1
 
 
+def test_a_later_versions_exposures_stay_out_of_an_ended_version(engine):
+    """v1 ended at minute 10; v2 runs under the same key. An exposure row carries no
+    version, so v2-era rows must not enter v1's population or its mismatch count.
+    Success stays open-ended: a purchase after v1 ended still counts for a unit
+    exposed during v1."""
+    _exp(engine, "rev", TWO_ARMS, "purchase_rate", ended_at=_iso(10))
+    _exp(engine, "rev", TWO_ARMS, "purchase_rate", status="running", version=2)
+    for u in ("same", "other", "during"):
+        _assign(engine, "rev", u, "control", minutes=0, version=1)
+    _assign(engine, "rev", "same", "control", minutes=20, version=2)
+    _assign(engine, "rev", "other", "treat", minutes=20, version=2)
+    _exposed(engine, "same", "rev", "control", 25)      # v2-era, same variant
+    _exposed(engine, "other", "rev", "treat", 25)       # v2-era, other variant
+    _exposed(engine, "during", "rev", "control", 5)     # during v1
+    _exposed(engine, "during", "rev", "control", 10)    # at the end: still in
+    _granted(engine, "during", "league_pass_iap", 30)   # after v1 ended
+    _granted(engine, "same", "apple_iap", 30)
+    ro = ex.readout("rev", 1)
+    assert ro["arms"][0] == {"variant": "control", "n": 1, "success": 1, "assigned": 3}
+    assert ro["exposure_variant_mismatch"] == 0
+    assert "no later than its end" in ro["exposure_note"]
+    assert "still counts" in ro["exposure_note"]
+
+
+def test_review_seats_are_left_out_of_the_purchase_score(engine):
+    """App Review seats are verified users and buy every product in the sandbox."""
+    seat = "9100000000000000001"
+    from backend.review_world import is_review_id
+    assert is_review_id(seat)
+    _exp(engine, "rev_seat", TWO_ARMS, "purchase_rate", status="running")
+    for u in (seat, "u_real"):
+        _assign(engine, "rev_seat", u, "control")
+        _exposed(engine, u, "rev_seat", "control", 1)
+        _granted(engine, u, "league_pass_iap", 2)
+    ro = ex.readout("rev_seat", 1)
+    assert ro["arms"][0] == {"variant": "control", "n": 1, "success": 1, "assigned": 1}
+    assert "App Review seats are left out" in ro["exposure_note"]
+    # Assignment-scored metrics still count every unit, as before.
+    assert ex.readout("rev_seat", 1, metric="wat")["arms"][0]["n"] == 2
+
+
 def test_an_arm_without_exposure_is_named_and_never_falls_back_to_assignment(engine):
     _exp(engine, "noexp", TWO_ARMS, "purchase_rate")           # stopped
     for i in range(30):
@@ -385,8 +427,17 @@ def test_a_non_primary_metric_returns_numbers_without_a_verdict(engine):
     assert other["results"][0]["p_value"] < 0.001
     assert other["verdict"] is None
     assert "belongs to the primary metric (league_pass_purchase_rate)" in other["banner"]
+    assert "below the minimum" not in other["banner"]            # n=60 is enough
     # An assignment-scored catalog metric works too.
     assert ex.readout("sec", 1, metric="wat")["metric"] == "wat"
+
+
+def test_a_non_primary_metric_below_the_minimum_says_so(engine):
+    _purchase_world(engine)                       # 5 exposed units across 2 arms
+    ro = ex.readout("up", 1, metric="pro_purchase_rate")
+    assert ro["verdict"] is None
+    assert "belongs to the primary metric (league_pass_purchase_rate)" in ro["banner"]
+    assert "n=5 across 2 arms is also below the minimum" in ro["banner"]
 
 
 def test_unknown_metric_is_rejected(engine):
@@ -437,6 +488,15 @@ def test_guard_refuses_an_arm_that_would_not_record_exposure(metric, control):
     spec = _spec()
     spec["primary_metric"] = metric
     spec["variants"][0] = {"name": "control", "weight_bp": 2000, **control}
+    with pytest.raises(ex.ExperimentError, match="exposure_metric_requires_same_flag_keys"):
+        ex.validate_spec(spec)
+
+
+def test_guard_refuses_empty_flags_in_every_arm():
+    """Every arm with `flags: {}` is one (empty) key set; still nothing records exposure."""
+    spec = _spec()
+    for v in spec["variants"]:
+        v["client_config"] = {"flags": {}}
     with pytest.raises(ex.ExperimentError, match="exposure_metric_requires_same_flag_keys"):
         ex.validate_spec(spec)
 
