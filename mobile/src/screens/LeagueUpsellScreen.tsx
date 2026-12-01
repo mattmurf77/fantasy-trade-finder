@@ -22,7 +22,8 @@ import { MON, PLAN_TITLE, pricePerPeriod, trialLine, type PlanPeriod } from '../
 
 // LEAGUE PASS UPSELL STEPS — pages B ("Who's it for?"), C (the league free
 // month) and D (after the purchase). Flags `monetize.lp_upsell_who | _free |
-// _after`, all dark (D-290; docs/plans/monetization/league-pass-upsell/).
+// _after`, on by default since D-292 (D-290; docs/plans/monetization/
+// league-pass-upsell/).
 //
 // A root-stack MODAL like Paywall and LeaguePass (#188: no FeedbackFAB),
 // registered unconditionally; it SELF-GUARDS on its page's flag,

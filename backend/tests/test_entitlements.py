@@ -88,6 +88,9 @@ MONETIZATION_FLAGS = [
 
 
 def test_flags_registered_and_dark():
+    # The code defaults. config/features.json may still turn a flag on: the
+    # four `monetize.lp_upsell_*` pages are on there since D-292, and
+    # test_seed_ui_test_db pins the release fixture to that file.
     for key in MONETIZATION_FLAGS:
         assert key in DEFAULT_FLAGS, f"{key} missing from FLAG_KEYS"
         assert DEFAULT_FLAGS[key] is False

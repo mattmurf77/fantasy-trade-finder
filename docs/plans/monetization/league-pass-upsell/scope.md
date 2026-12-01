@@ -1,22 +1,37 @@
-# Feature Scope — League pass upsell test pages (A, B, C, D)
+# Feature Scope — League pass upsell pages (A, B, C, D)
 
-**Date:** 2026-11-30
-**Entry point:** direct ask. The owner approved four drawn pages on 2026-11-30 and said "Build it". The drawings and the owner's notes are outside the repo: `data/review/league-pass-upsell-2026-11-29/` (README, `pages/*.png`, `src/pages.html`).
-**Builder:** builder subagent on `feat/league-pass-upsell-test`; the reviewing session made the rulings recorded in D-290.
-**Operator sign-off on waivers:** not needed (no waivers). The open items before production use are listed in D-290.
+**Date:** 2026-11-30 (built as four tests, D-290); 2026-12-01 (made the default, D-292)
+**Entry point:** direct ask. The owner approved four drawn pages on 2026-11-30 and said "Build it". On 2026-12-01 the owner ruled that the pages are the baseline subscription experience, so the upsell is the default behaviour. The drawings and the owner's notes are outside the repo: `data/review/league-pass-upsell-2026-11-29/` (README, `pages/*.png`, `src/pages.html`).
+**Builder:** builder subagents on `feat/league-pass-upsell-test` (D-290) and `feat/league-pass-upsell-default` (D-292); the reviewing session made the rulings recorded in both decisions.
+**Operator sign-off on waivers:** not needed (no waivers). D-290's open items are carried into D-292, still open, and reported to the owner by the reviewing session.
 
-Four tests of ways to sell the league pass (`ftf_league_annual`, one buyer covers their league) to people buying Fleeced Pro, each behind its own flag, default off. With every flag off the app is unchanged: no request, no layout change, no added await (pinned by `mobile/tests/check-league-upsell.js` sections 3c, 5a and 5b).
+Four pages that sell the league pass (`ftf_league_annual`, one buyer covers their league) to people buying Fleeced Pro. They are the baseline, not tests: all four flags are on by default, in `config/features.json` and in the app's baked first-paint defaults. Each flag is still its page's off switch: a server `false` turns that page off on the next flag fetch. With all four off, or for a session that fails the shared gate, the app shows the old paywall, unchanged: no request, no layout change, no added await (pinned by `mobile/tests/check-league-upsell.js` sections 3c, 5a, 5b and 8g).
 
-| Page | Flag | Where | What |
+| Page | Flag (default) | Where | What |
 |---|---|---|---|
-| A · Three plans | `monetize.lp_upsell_plans` | the paywall itself, every view | One centred group: the source's lines, `mon.pay.value`, four bullets, Pro Annual / Pro Monthly / Fleeced League Pass rows, the free-month line (StoreKit-confirmed only), one button, the four links. League row → "Continue" → the league pass page |
-| B · Who's it for? | `monetize.lp_upsell_who` | after the paywall's purchase tap, once per user | Just me (the selected plan's price) / My league (the pass's yearly price), the free-month line for the selected row (confirmed only), Continue |
-| C · A free month | `monetize.lp_upsell_free` | same moment, once per user, ONLY when StoreKit confirms the league product's free month for this Apple ID | "You have a month free." / "Why not bring the whole squad?", the reason, Your Pro plan · Included, After the free month · price/year, See the league pass, Continue with {plan} |
-| D · After the purchase | `monetize.lp_upsell_after` | after an individual Pro purchase, once per user; after the Founding GMs welcome when that shows | "Bring the whole squad?", the reason, Your Pro plan · Included, Price · price/year, See the league pass, Back to my trades |
+| A · Three plans | `monetize.lp_upsell_plans` (on) | the paywall itself, every view | One centred group: the source's lines, `mon.pay.value`, four bullets, Pro Annual / Pro Monthly / Fleeced League Pass rows, the free-month line (StoreKit-confirmed only), one button, the four links. League row → "Continue" → the league pass page, with no B or C |
+| B · Who's it for? | `monetize.lp_upsell_who` (on) | at the tap on a Pro plan (page A's or the old paywall's), once per user | Just me (the selected plan's price) / My league (the pass's yearly price), the free-month line for the selected row (confirmed only), Continue |
+| C · A free month | `monetize.lp_upsell_free` (on) | same moment, once per user, ONLY when StoreKit confirms the league product's free month for this Apple ID | "You have a month free." / "Why not bring the whole squad?", the reason, Your Pro plan · Included, After the free month · price/year, See the league pass, Continue with {plan} |
+| D · After the purchase | `monetize.lp_upsell_after` (on) | after an individual Pro purchase, once per user, unless B or C showed in that paywall visit; after the Founding GMs welcome when that shows | "Bring the whole squad?", the reason, Your Pro plan · Included, Price · price/year, See the league pass, Back to my trades |
 
 Every page leads to today's `LeaguePassScreen`, which opens on "Choose a league"; the purchase, its terms and its wording are unchanged. No purchase happens on B, C or D.
 
-**Gate** (`mobile/src/utils/leagueUpsell.ts` `upsellBaseOpen`): `monetize.paywall` and `monetize.league_pass` on; a verified session (never unverified, demo or unknown); the server config's `league_pass` block; loaded entitlements; no league product held (`league_pass_iap`, or a live pass as buyer); at least one league; not every league already covered by a live pass. **Precedence:** at most one upsell page per paywall visit. A wins and suppresses the rest; at the tap C (when confirmed), else B; D only when no page showed in the visit. **Once per user:** `ftf_lp_upsell_<page>_shown_<user_id>`, claimed before showing, kept across sign-out by the account reset.
+**Gate** (`mobile/src/utils/leagueUpsell.ts` `upsellBaseOpen`): `monetize.paywall` and `monetize.league_pass` on; a verified session (never unverified, demo or unknown); the server config's `league_pass` block; loaded entitlements; no league product held (`league_pass_iap`, or a live pass as buyer); at least one league; not every league already covered by a live pass. A session that fails the gate gets the old paywall.
+
+**Precedence (D-292).** Each page shows where it was drawn. Page A shuts out none of the others.
+- A is the paywall whenever its flag is on and the gate is open.
+- At the tap on a Pro plan: C when due, else B when due. "Due" means its flag, once per user, a league price to show, and for C StoreKit's confirmation. With no league price, no page is claimed and the tap goes straight to Apple's sheet.
+- D after an individual Pro purchase, once per user, only when B or C did not show in that paywall visit. This stops the same question being asked twice within seconds, the second time after the free month is used up.
+- A's league row goes straight to the league pass page, with no B or C.
+
+**Once per user:** `ftf_lp_upsell_<page>_shown_<user_id>`, claimed before showing, kept across sign-out by the account reset.
+
+**Purchase `source`** (`paywall_purchase_initiated` / `_completed`; unchanged by D-292):
+- The paywall's own purchase after B or C: `upsell_who` or `upsell_free`.
+- A Pro purchase straight from page A, with no step page: the paywall's entry point (for example `settings`), as on the old paywall. Not `upsell_plans`.
+- The league pass page opened from A's league row, B, C or D: `upsell_plans`, `upsell_who`, `upsell_free` or `upsell_after` (its `source` param).
+
+**The launch offer is not on the default paywall.** Page A has no Founding GMs block and no Founder price comparison (`components/PaywallThreePlans.tsx` renders neither; `check-league-upsell` 7b). The old paywall showed both during the club window (`screens/PaywallScreen.tsx`, the `paywall-club` block and `paywall-founder-comparison`). Now that A is the default, almost everyone who opens the paywall in December does not see the launch offer described there. The Founder price itself (the price charged during the window) and the Founding GMs welcome after a purchase (`PaywallScreen.tsx:486`) are unchanged.
 
 **What only the server knows.** A league pick on the league pass page can still be refused: `league_not_allowed` (the env var `LEAGUE_PASS_LEAGUE_ALLOWLIST`), `refund_blocked`, `not_member` for a league the session lists but the server does not, or `already_covered` by a pass that does not cover this user. That is today's behaviour of the league pass page, which says so in its own words; this change adds no allow-list code.
 
@@ -30,38 +45,43 @@ Every page leads to today's `LeaguePassScreen`, which opens on "Choose a league"
   |---|---|---|---|
   | `league_upsell_viewed` | `page` (plans \| who \| free \| after), `source` (the paywall's entry point) | A renders (once per paywall mount); B, C or D appears | iOS |
   | `league_upsell_chosen` | `page`, `choice` (pro \| league \| close) | a choice on a page (a swipe-down or close counts as close) | iOS |
-  | `paywall_purchase_*` (existing) | `source` gains `upsell_plans \| upsell_who \| upsell_free \| upsell_after` | a purchase an upsell page led to | iOS |
+  | `paywall_purchase_*` (existing) | `source` gains `upsell_who \| upsell_free` (after B or C); the league pass page's purchases carry `upsell_plans \| upsell_who \| upsell_free \| upsell_after` | a purchase an upsell page led to (see "Purchase `source`" above) | iOS |
 
-  Not stored beyond `user_events`; no data-dictionary change.
+  Not stored beyond `user_events`; no data-dictionary change. D-292 adds no event and changes no property. With the flags on by default, these events now fire for every paywall view that passes the gate.
 
 ## 2. Schema & flag scope
 
 - New/changed tables or columns: none.
-- New flags (default false, client-only): `monetize.lp_upsell_plans`, `monetize.lp_upsell_who`, `monetize.lp_upsell_free`, `monetize.lp_upsell_after`, in `backend/feature_flags.py` `FLAG_KEYS`, `config/features.json`, the five flag fixtures that carry `monetize.league_pass` (`release.json` is the exact mirror; `profiles-on` and `onboarding-v2` must match its key set), `test_entitlements.py`, and `docs/config-reference.md`. Not baked into `LAUNCHED_FLAG_DEFAULTS`. Graduation: the D-290 open items, then an experiment (below).
-- New env vars / `model_config` keys: none. Rollback lever: each flag (hot-reloadable; the screens self-guard and close).
+- Flags (client-only): `monetize.lp_upsell_plans`, `monetize.lp_upsell_who`, `monetize.lp_upsell_free`, `monetize.lp_upsell_after`, in `backend/feature_flags.py` `FLAG_KEYS` (code default false, like every flag there), **true** in `config/features.json` and in the five flag fixtures that carry `monetize.league_pass` (`release.json` is the exact mirror), **true** in the app's `LAUNCHED_FLAG_DEFAULTS` (same value as `config/features.json`, pinned by `check-league-upsell` 2c), and documented in `docs/config-reference.md`. The pages still need `monetize.paywall` and `monetize.league_pass`, which are off in `config/features.json` today.
+- New env vars / `model_config` keys: none. Rollback lever: each flag (hot-reloadable; a server `false` reaches a client at its next flag fetch, and the step screen self-guards and closes).
 
 ## 3. Evidence scope
 
-- [x] **Structural guard:** `mobile/tests/check-league-upsell.js` (`npm run test:league-upsell`). Executes the gate, precedence, league row and keys; the claims and the hand-off; page B, C, D and A's views under a fake React (rows, radio state, the free line only on `=== true`, no "free" in the paid state, D never says free). Pins the flags-off paywall (no await, no request, three paywall queries), no purchase/restore in the step screen, no price literals, the self-guards, the route registration, testIDs, the copy verbatim and its header, the flag registration, the events, A's omissions by D-290, and the text fit at 375/390/393 pt (advance widths measured from the app's own fonts). Existing checks updated: `check-paywall-gate` (stubs the new import with the flags off; 9d accepts the welcome's optional `then` and the D branch), `check-monetization-cut-features` (scans the two new files). `check-paywall` 12 and `check-league-pass` 9d (R30) are unchanged and still pass on the control paywall.
-- [x] **Unit tests:** `backend/tests/test_analytics_taxonomy_league_upsell.py` (rows exact, allowlisted, NON_INTENT, events land through ingest); `test_entitlements.py` (flags dark).
-- [x] **Code-walk proof** (`mobile/src`):
-  1. Flags off: `state/leagueUpsell.ts:67` `base = anyFlag && …` is false, so both queries (`:83`, `:91`) stay disabled; `threePlans` false so `PaywallScreen.tsx:748` renders today's layout; `preOrder` is `[]` so `PaywallScreen.tsx:406` skips the step with no await; `afterStepAllowed` false so `:472` short-circuits before any storage read and `:482` spreads nothing.
-  2. B / C: tap → `:399` unverified check (unchanged first statement) → `:406` claim (only with a league price: `utils/leagueUpsell.prePurchaseOrder`) → `:415` `runUpsellStep` opens `LeagueUpsell` → the step records the choice and closes → its unmount (the START of the native dismissal: a `goBack()` POP removes the route from state at once, `NativeStackView` renders only `state.routes`, `RNSScreenStack.mm` then animates the view out) tells the paywall the choice (a 'pro' choice shows the button busy) and hands it over `STEP_DISMISS_MS` (450 ms, the `verifyFirst` convention) later → `PaywallScreen.tsx:424` league → LeaguePass; close → return; pro → `:430` re-checks the session → `:446` `paywall_purchase_initiated` with `source: upsell_*` → `:447` today's no-package check → identity → `purchasePackage`.
-  3. D: purchase completed → `:472` claim → club window open: `:482` `then` on FounderWelcome → `FounderWelcomeScreen.tsx:121` replaces itself with D; otherwise `PaywallScreen.tsx:487` replaces the paywall with D → `LeagueUpsellScreen.tsx:253` "See the league pass" replaces D with LeaguePass.
-  4. A: `PaywallScreen.tsx:748` renders `components/PaywallThreePlans`; the league row's button → LeaguePass `{source: upsell_plans}`; a Pro row → the same `onPurchase` (no B/C: `preOrder` is empty with A on).
-- [x] **Manual TestFlight checklist** (sandbox Apple ID, flags on through `FTF_FLAGS` or an experiment overlay, `monetize.paywall` + `monetize.league_pass` on):
-  1. All four flags off: the paywall is today's (Founding GMs block in December, disclosure above the button, the league pass link at the bottom); one tap opens Apple's sheet.
-  2. A on: three rows, Pro Annual selected; with a fresh sandbox Apple ID "1 month free, then <price>/year" under the rows and "Start 1-month trial"; select the league row → its own free line, the button reads "Continue" → the league pass page on "Choose a league". No billing sentence, no Founding GMs block.
-  3. B on: tap Subscribe/Start trial → "Who's it for?" with Just me selected and the plan's price; "Continue" → Apple's sheet for that plan with no second tap. Second tap on a later paywall → no B.
-  4. B on: My league + Continue → the league pass page. Close → the paywall, nothing bought.
-  5. C on with a sandbox Apple ID that never used a free month in the group: tap → C; "Continue with Fleeced Pro Annual" → Apple's sheet. With an Apple ID that used the month → no C (B if on).
-  6. D on, in the club window: complete a sandbox purchase → "Welcome, Founding GM." → Back to my trades → D → See the league pass → the league pass page (its quote says the plan is replaced). Outside the window: purchase → D directly. Second purchase on the same user → no D.
-  7. Sign out and back in as the same user: B/C/D do not show again; a second account sees them.
-  8. A purchase from each page: `paywall_purchase_completed` carries `upsell_*`; `league_upsell_viewed` / `_chosen` arrive in `user_events`.
-  9. Large Dynamic Type: every page scrolls; rows wrap the title, never clip the price.
-- `testID`s added: `league-upsell-screen`, `league-upsell.close`, `.title`, `.who.me`, `.who.league`, `.free-line`, `.continue`, `.price-row`, `.see-league-pass`, `.continue-pro`, `.back`; page A reuses the paywall's ids plus `paywall-three-plans`, `paywall-three-plans-free-line`. `scripts/testid-lint.sh` passes.
+- [x] **Structural guard:** `mobile/tests/check-league-upsell.js` (`npm run test:league-upsell`). Executes the gate, precedence, league row and keys; the claims and the hand-off; page B, C, D and A's views under a fake React. Section 8 mounts the real `PaywallScreen` with the real `state/leagueUpsell` under a small fake React (hooks keep state across renders) and taps through the default flow: A then B (bought with no second tap, `upsell_who`, no D), A then C (`upsell_free`, no D), A then D (entry source; once per user), the welcome then D (`then`), no D in a visit where B showed and was closed, A's league row straight to the league pass page (`upsell_plans`, nothing claimed), B's "My league" (`upsell_who`), each flag alone switched off, and the old paywall with the flags off or the gate closed (no upsell request, no claim). Section 2c pins all four flags true in `config/features.json` and the fixtures, baked into `LAUNCHED_FLAG_DEFAULTS` with the same value, and the store rules that let a cached or server `false` win. Unchanged pins: no purchase or restore in the step screen, no price literals, the self-guards, the route registration, testIDs, the copy verbatim, the events, A's omissions by D-290, and the text fit at 375/390/393 pt. `check-paywall-gate` stubs the upsell import with the flags off (comment updated: that is the old paywall a session still gets with the flags off or the gate closed). `check-paywall` 12 and `check-league-pass` 9d (R30) are unchanged and still pass on the old paywall.
+- [x] **Unit tests:** `backend/tests/test_analytics_taxonomy_league_upsell.py` (unchanged); `test_entitlements.py` (the code defaults stay false; comment says `config/features.json` turns these four on); `test_seed_ui_test_db.test_release_flags_mirror_features_json` (the release fixture equals `config/features.json`).
+- [x] **Code-walk proof** (`mobile/src`, D-292):
+  1. Defaults: `state/useFeatureFlags.ts:190-193` bake the four flags true, so a first or offline boot paints page A, not the old paywall. `state/leagueUpsell.ts:67-68` `base = anyFlag && upsellBaseOpen(...)`; with the gate open both StoreKit reads run (`:84`, `:92`); `:95` the league free month only on `=== true`.
+  2. A: `screens/PaywallScreen.tsx:756` renders `components/PaywallThreePlans`; the rows at `:759-766` (title from `PLAN_TITLE` / `LEAGUE_PLAN_TITLE`, length and price from `pricePerPeriod`, `copy/monetization.ts:267-290`).
+  3. Tap on a Pro row: `PaywallScreen.tsx:791` `onCta` → `:798` `onPurchase()` → `:406` unverified check → `:414` `upsell.preOrder` is non-empty with A on (`utils/leagueUpsell.ts:129-132`, no page-A exclusion since D-292) → `:417` claim (C first when confirmed, else B) → `:419` `upsellShown` → `:423` `runUpsellStep` opens `LeagueUpsell` → the step records the choice and closes (`LeagueUpsellScreen.tsx:258`, `:231`) → the choice arrives 450 ms after its unmount → `:432` league → LeaguePass with that page's source; close → return; pro → `:438` session re-check → `:443` `purchaseSource = upsell_who | upsell_free` → `:454` initiated → `:455` no-package check → `:468` `purchasePackage` → `:474` completed.
+  4. D: `:480` `afterStepAllowed(base, flags, upsellShown, price)` (`utils/leagueUpsell.ts:145`, no page-A exclusion; false after B or C in this visit) → claim → `:486` club window and welcome: `FounderWelcome` with `then` → `FounderWelcomeScreen.tsx:121` replaces itself with D; else `PaywallScreen.tsx:495` replaces the paywall with D → `LeagueUpsellScreen.tsx:254` "See the league pass" replaces D with LeaguePass (`upsell_after`).
+  5. A's league row: `PaywallScreen.tsx:791-795` → LeaguePass `{source: upsell_plans}` without calling `onPurchase`, so no B or C and no claim.
+- [x] **Manual TestFlight checklist** (the only runtime evidence; sandbox Apple IDs; `monetize.paywall` + `monetize.league_pass` on for the build's server; the four upsell flags left at their defaults unless a step says otherwise; a verified account in at least one league with no pass):
+  1. Fresh install, sign in, open the paywall from Settings. Page A shows at once (three rows: Fleeced Pro Annual, Fleeced Pro Monthly, Fleeced League Pass "Your whole league"), with no frame of the old paywall first. No billing sentence, no Founding GMs block, no "Founder" price comparison.
+  2. With a sandbox Apple ID that has never had a free month in the Pro group: "1 month free, then <price>/year" under the rows with Pro Annual selected, button "Start 1-month trial". Select Pro Monthly: the line follows the selected row. Select the league row: its own free line only if that Apple ID is eligible for the league product; button "Continue".
+  3. Default flow, Apple ID NOT eligible for the league product's free month: tap the button on Pro Annual → "Who's it for?" (B) with Just me selected and the Pro Annual price. Tap Continue → Apple's purchase sheet for Pro Annual opens by itself, with no second tap on the paywall. Complete it. The paywall closes; no "Bring the whole squad?" (D) follows. (Outside the club window; in December see step 7.)
+  4. Default flow, a fresh Apple ID eligible for the league product's free month, and a fresh app user: tap Pro Annual → "You have a month free." (C), not B. "Continue with Fleeced Pro Annual" → Apple's sheet for Pro Annual opens by itself. Complete it; no D follows.
+  5. B again, fresh user: "My league" + Continue → the league pass page on "Choose a league"; nothing bought. Close B instead → back on page A, nothing bought; tap the button again → no B (once per user), Apple's sheet opens; complete it → no D (B showed in this visit).
+  6. A then D: a fresh user and an Apple ID not eligible for the league free month. Open the paywall, tap → B, close B, close the paywall. Reopen the paywall (a new visit): tap → no B, Apple's sheet; complete it → D "Bring the whole squad?" replaces the paywall. "See the league pass" → the league pass page (its quote says the plan is replaced).
+  7. In the club window (until the server's `closes_at`): a step-6 style purchase → "Welcome, Founding GM." first → "Back to my trades" → D → See the league pass. Welcome, then D, in that order; never D first.
+  8. A's league row: select it, Continue → the league pass page directly; no B or C at any point.
+  9. Each off switch, via the server flag (one at a time, then reopen the app so it fetches): `monetize.lp_upsell_plans` false → the old paywall (disclosure above the button, Founding GMs block in December, the league pass link at the bottom) and B still appears at its tap for a fresh user. `_who` false → no B. `_free` false with an eligible Apple ID → B, not C. `_after` false → no D. All four false → the old paywall, one tap opens Apple's sheet.
+  10. A user with a live league pass as buyer, or whose every league is covered, or with no league: the old paywall, no B/C/D.
+  11. Sign out and back in as the same user: B/C/D do not show again; a second account sees them.
+  12. Analytics, in `user_events`: step 3's purchase carries `source` `upsell_who`; step 4's `upsell_free`; step 6's the entry point (`settings`); `league_upsell_viewed` / `_chosen` arrive with `page` set.
+  13. Large Dynamic Type: every page scrolls; rows wrap the title, never clip the price.
+- `testID`s: unchanged. `scripts/testid-lint.sh` passes.
 
-**Simulator.** The simulator build has no RevenueCat key: A shows its paid state with the config's prices, B shows after the tap (it sits before the no-package check) and "Just me" ends in "Purchases aren't available on this build yet"; C and D cannot be reached. A fixture preview patch, kept outside the repo (`data/review/league-pass-upsell-2026-11-29/sim-preview/`), mounts the views with fixture facts for a test-only build. Real prices, intro eligibility, Apple's sheet, the webhook, the welcome-then-D order and the upgrade's proration are TestFlight-only.
+**Simulator.** The simulator build has no RevenueCat key: A shows its paid state with the config's prices, B shows after the tap (it sits before the no-package check) and "Just me" ends in "Purchases aren't available on this build yet"; C and D cannot be reached. Real prices, intro eligibility, Apple's sheet, the webhook, the welcome-then-D order and the upgrade's proration are TestFlight-only.
 
 ## 4. Docs scope
 
@@ -71,22 +91,26 @@ Every page leads to today's `LeaguePassScreen`, which opens on "Choose a league"
 | `living-memory/LLD.md` | n/a | no schema, route or invariant convention changed |
 | `docs/architecture.md` | n/a | client-only; no backend module or data flow |
 | `living-memory/HLD.md` | n/a | no new module, client or major flow |
-| `docs/cross-client-invariants.md` | updated | Monetization: the once-per-user keys and the `upsell_*` sources |
-| `docs/glossary.md` | updated | "League pass upsell" |
-| `DECISIONS.md` | updated | D-290 |
-| `docs/config-reference.md` | updated | the four flags |
-| League pass PRD R30 | updated | dated note: the page-A exception |
-| `mobile/src/*/CLAUDE.md`, `mobile/tests/README.md` | updated | the new screen, component, state module, util and check |
+| `docs/cross-client-invariants.md` | updated | Monetization: the pages on by default; the `source` rules spelled out |
+| `docs/glossary.md` | updated | "League pass upsell": the baseline, precedence |
+| `DECISIONS.md` | updated | D-290; D-292 |
+| `docs/config-reference.md` | updated | the four flags, default true, precedence |
+| League pass PRD R30 | updated | dated note: page A is now the default paywall |
+| Analytics addendum | updated | status: the events fire by default |
+| `mobile/src/*/CLAUDE.md`, `mobile/tests/README.md` | updated | no longer dark; precedence; section 8 |
 
 ## 5. Ship gate declaration
 
 - **CI green:** backend tests, mobile typecheck, testid lint.
-- **Evidence recorded:** `living-memory/TEST_LEDGER.md` (2026-11-30 entry).
-- **TestFlight verification:** the §3 checklist, by the operator, before any flag goes on for real users.
+- **Evidence recorded:** `living-memory/TEST_LEDGER.md` (2026-11-30 and 2026-12-01 entries).
+- **TestFlight verification:** the §3 checklist, by the operator. The pages reach users through a build that contains them. The gate also needs `monetize.paywall` and `monetize.league_pass` on: `config/features.json` holds only their defaults (false), production can set flags through `FTF_FLAGS`, and the live values are whatever `GET /api/feature-flags` reports.
+- **Page A and Apple's subscription terms** (the reviewing session read Apple's Schedule 2, updated 2026-10-13, on 2026-12-01): section 3.8(b) asks the app to show each subscription's title, length and price, and to link the Privacy Policy and Terms of Use; it does not ask for a sentence about renewal or cancelling. Section 3.10 leaves consumer law to the developer, and App Review guideline 3.1.2(c) adds that the app must say what the user gets for the price. Page A shows each row's title (`components/PaywallThreePlans.tsx:147`) and its price with its length (`:151`, the `/year` or `/month` suffix from `copy/monetization.ts:277-290`; rows built at `screens/PaywallScreen.tsx:759-766`), what Pro gives (the four bullets), and the Terms and Privacy links (`PaywallThreePlans.tsx:187-205`, wired at `PaywallScreen.tsx:809-810`). Whether consumer law needs the renewal sentence stays open, with the wording's legal review (D-292 items 1 and 2).
+- **Open before real users see these pages:** the items carried in D-292 (wording review; page A's billing sentence under consumer law; R30; page C's "free"; page D after the welcome). D-292 records them as open; it waives none.
+- **Server setting to check before launch:** if `LEAGUE_PASS_LEAGUE_ALLOWLIST` is set, only the listed leagues can buy a pass, and a league picked from these pages can be refused (`league_not_allowed`). Unset or empty means no restriction (`backend/league_pass.py`). The owner sets it.
 - Express lane declared: no.
 
-## Next change (not in this one): the experiment
+## The experiment (D-290's "next change")
 
-**Superseded 2026-12-01.** By the owner's ruling of 2026-12-01 the pages are the default experience, so the test sketched below will not run. The tool support it needed was built (D-291, [experiment-scope.md](experiment-scope.md)): the `monetization` layer, the purchase metrics scored on exposed units and `?metric=` on the readout, kept for any later paywall test. Nothing is created or launched. The original note, kept as history:
+The owner's 2026-12-01 ruling removes the no-upsell group: the pages are the default, so the planned comparison of control / A / B / C / D will not run. The tool support that test needed was built (D-291, [experiment-scope.md](experiment-scope.md)): the `monetization` layer, the purchase metrics scored on exposed units and `?metric=` on the readout. It is kept for any later paywall test. Nothing is created or launched. Until a test runs, read results by `source` on `paywall_purchase_*` and the two upsell events. The original note, kept as history:
 
 Comparing control / A / B / C / D needs: a new reserved experiment layer (every product layer holds a full-range rollout; `experiments.RESERVED_LAYERS`, `database.EXPERIMENT_LAYERS` and the equality test in `test_calibration_tester_overlay.py`), and purchase metrics in `METRIC_CATALOG` / `_METRIC_EVENTS` (`entitlement_granted` cannot be split by product without a props filter; the readout counts assignment, not exposure, so it is diluted by every app user). A spec would be: account unit, targeting `{verified: true, platform: ios}`, five arms of 2000 bp (control with all four flags false, then one flag true each), each arm's `client_config.flags` listing all four keys so control records exposure too. Until then, read results by `source` on `paywall_purchase_*` and the two new events, joined to `experiment_exposed`.

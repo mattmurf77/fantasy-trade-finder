@@ -17,8 +17,9 @@ import {
   type UpsellPage,
 } from '../utils/leagueUpsell';
 
-// League pass upsell test pages: the paywall's state for them (flags
-// `monetize.lp_upsell_*`, all dark; D-290). Decisions are the pure
+// League pass upsell pages: the paywall's state for them (flags
+// `monetize.lp_upsell_*`, on by default since D-292, each its page's off
+// switch; D-290). Decisions are the pure
 // utils/leagueUpsell.ts; this file only gathers their inputs, makes the two
 // StoreKit reads, remembers the once-per-user claims and runs the hand-off
 // between the paywall and a step page.
