@@ -1,5 +1,18 @@
 # Decisions — Fantasy Trade Finder
 
+## D-291 — Upsell experiment support: a `monetization` layer, purchase metrics split by `props.source`, scored on exposed units
+
+**Date:** 2026-11-30 · **Who:** the reviewing session's brief (the "next change" of D-290 open item 6); built by a builder subagent on `feat/league-pass-upsell-experiment`. Scope: `docs/plans/monetization/league-pass-upsell/experiment-scope.md`.
+**Context:** comparing control and pages A-D needs the experiment tool to hold the test and score purchases. Every product layer holds a full-range running rollout in production and `operator` is allowlist-only; the readout scored assignment, not exposure; `entitlement_granted` carries no product id.
+**Decision:**
+- New reserved layer `monetization` (seventh), no targeting rule of its own. Seeded at boot like the others; stored salts untouched. Rejected: re-versioning or stopping a product layer's rollout to make room; reusing `operator` (it must target testers only).
+- Metrics `pro_purchase_rate` (`apple_iap`, `founder_iap`, `season_pass_iap`), `league_pass_purchase_rate` (`league_pass_iap`), `purchase_rate` (either), read from `entitlement_granted.props.source` parsed in Python. `stripe` (web checkout) and `trial` (no writer; an App Store free month arrives as the real product) are out. Rejected: adding a product id to the event (a taxonomy and emitter change, and the source already splits it).
+- These three are scored on exposed units: an `experiment_exposed` row for this key and the unit's assigned variant, at or after assignment; success at or after the first exposure. SRM on that population; an arm with none is named and the verdict suppressed, never a fallback to assignment. Assignment-scored metrics are unchanged (pinned). Rejected: switching every metric to exposure (changes running readouts; most surfaces record no exposure).
+- Guard `exposure_metric_requires_same_flag_keys`: such a primary needs the same non-empty `client_config.flags` keys in every arm, so control records exposure at the same read.
+- `readout(metric=…)` / `?metric=`: any catalog metric; the verdict belongs to the primary only.
+- Draft spec in the repo (`experiment-spec.json`), targeting `{verified: true}` only: a `platform` (or `app_version_gte`) predicate silences the scope stamp, which resolves without request headers, and exposure scoring makes it unnecessary for the score.
+**Consequences:** the metric is "first grant of a product per lane": a re-subscribe to a product held before does not count; sandbox purchases count; a free-month start counts. Users whose app has no account overlay that launch (no flag fetch on sign-in) fall out of every arm alike. Nothing is created or launched; `monetize.paywall` and `monetize.league_pass` are still false.
+
 ## D-290 — League pass upsell: four test pages behind four dark flags, in the owner's own wording, with recorded exceptions to the paywall's rules
 
 **Date:** 2026-11-30 · **Who:** the owner approved four drawn pages and said "Build it" (2026-11-30); the reviewing session ruled the open questions from that approval; built by a builder subagent on `feat/league-pass-upsell-test`. Scope: `docs/plans/monetization/league-pass-upsell/scope.md`. Drawings: outside the repo (`data/review/league-pass-upsell-2026-11-29/`).

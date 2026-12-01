@@ -7,6 +7,7 @@
 ---
 
 ## Table of Contents
+- [2026-11-30 — Open Items (league pass upsell experiment)](#2026-11-30--open-items-league-pass-upsell-experiment)
 - [2026-11-25 — Open Items (mockups vs the capture freeze)](#2026-11-25--open-items-mockups-vs-the-capture-freeze)
 - [2026-11-10 — Open Items (manager profiles)](#2026-11-10--open-items-manager-profiles)
 - [2026-09-04 — Open Items (personal-market policy)](#2026-09-04--open-items-personal-market-policy)
@@ -30,6 +31,14 @@
 - [Conventions](#conventions)
 
 ---
+
+## 2026-11-30 — Open Items (league pass upsell experiment)
+
+### Q-042 — Should the variant stamp resolve with the request's headers, and should the app fetch flags on sign-in?
+- **Why it matters:** `experiments.stamp_for_event` resolves the unit with no request headers (`resolve_for_unit(user_id, None)`), so an experiment that targets `platform`, `app_version`, `os_version` or `device_type` never stamps its scope events. The upsell draft spec drops `platform` for this reason, and an `app_version_gte` floor added at launch would silence its stamp too. Separately, the app fetches flags at cold start and on a 30-minute foreground refetch only, so a user who signs in gets account-unit overlays (and so exposure) only at the next cold start. Neither breaks the purchase readout (it joins assignment and exposure, not the stamp, and the loss is the same in every arm), but both shrink what can be read.
+- **Options:** (a) pass the ingest request's device attributes into `stamp_for_event` (changes stamps for any running experiment with header targeting); (b) a flag refetch after sign-in in the app (a mobile change); (c) leave both and read through assignment and exposure.
+- **Action to unblock:** operator decision before the upsell experiment launches, if he wants an app-version floor and stamped events together.
+- **Owner:** operator · **Asked:** 2026-11-30 · **Related:** [D-291](DECISIONS.md), `docs/plans/monetization/league-pass-upsell/experiment-scope.md`
 
 ## 2026-11-25 — Open Items (mockups vs the capture freeze)
 
