@@ -11,7 +11,9 @@ docs/plans/monetization/league-pass-upsell/experiment-scope.md. Covers:
   * `readout(metric=...)` and `?metric=` (verdict for the primary only);
   * the validation guard: an exposure-scored primary needs the same
     client_config.flags keys in every arm;
-  * the draft spec in the repo (valid; exactly the four registered keys);
+  * the test fixture spec (backend/tests/fixtures/experiments/; valid; exactly the four
+    registered keys). It is not a planned experiment: by the owner's ruling of
+    2026-12-01 the upsell pages are the default;
   * the identity trace end to end: flags route → /api/events → RevenueCat
     webhook → readout, on one id;
   * the limits of entitlement_granted as the purchase signal.
@@ -39,7 +41,7 @@ import backend.feature_flags as ff
 import backend.server as server
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC_PATH = ROOT / "docs/plans/monetization/league-pass-upsell/experiment-spec.json"
+SPEC_PATH = ROOT / "backend/tests/fixtures/experiments/upsell_arms_test_fixture.json"
 CRON = "synthetic-cron-secret"
 UPSELL_KEYS = {"monetize.lp_upsell_plans", "monetize.lp_upsell_who",
                "monetize.lp_upsell_free", "monetize.lp_upsell_after"}
@@ -517,10 +519,10 @@ def test_guard_runs_at_create_through_the_route(client):
 
 
 # ---------------------------------------------------------------------------
-# The draft spec kept in the repo
+# The test fixture spec
 # ---------------------------------------------------------------------------
 
-def test_draft_spec_is_valid_and_names_exactly_the_four_registered_upsell_keys():
+def test_fixture_spec_is_valid_and_names_exactly_the_four_registered_upsell_keys():
     spec = _spec()
     ex.validate_spec(spec)
     registered = {k for k in ff.FLAG_KEYS if k.startswith("monetize.lp_upsell_")}
@@ -596,7 +598,7 @@ def _expose_through_the_app(client, variant):
     headers = {"X-Session-Token": TOKEN, "X-Device-Id": DEVICE, **IOS}
     events = [{"event_id": f"evt-upsell-exp-{i:04d}", "event_type": "experiment_exposed",
                "client_ts": datetime.now(timezone.utc).isoformat(), "screen": "Paywall",
-               "props": {"experiment": "league_pass_upsell", "variant": variant, "key": k},
+               "props": {"experiment": "fixture_upsell_arms", "variant": variant, "key": k},
                "session_id": "sess-upsell-exp", "seq": i + 1}
               for i, k in enumerate(sorted(UPSELL_KEYS))]
     body = client.post("/api/events", headers=headers, json={"events": events}).get_json()
@@ -608,8 +610,8 @@ def test_identity_one_id_from_flags_to_exposure_to_purchase(world, engine):
     assert r.status_code == 200, r.get_json()
     flags = world.get("/api/feature-flags", headers={
         "X-Session-Token": TOKEN, "X-Device-Id": DEVICE, **IOS}).get_json()
-    variant = flags["experiments"]["league_pass_upsell"]
-    assert set(flags["configs"]["league_pass_upsell"]["flags"]) == UPSELL_KEYS
+    variant = flags["experiments"]["fixture_upsell_arms"]
+    assert set(flags["configs"]["fixture_upsell_arms"]["flags"]) == UPSELL_KEYS
     _expose_through_the_app(world, variant)
     assert _webhook(world, _rc_event("rc-evt-1", "INITIAL_PURCHASE", "ftf_league_annual"))[
         "projected"] is True
@@ -624,14 +626,14 @@ def test_identity_one_id_from_flags_to_exposure_to_purchase(world, engine):
         }
     assert ids == {"assignment": BUYER, "exposure": BUYER, "purchase": BUYER}
 
-    ro = ex.readout("league_pass_upsell", 1)
+    ro = ex.readout("fixture_upsell_arms", 1)
     arm = next(a for a in ro["arms"] if a["variant"] == variant)
     assert arm == {"variant": variant, "n": 1, "success": 1, "assigned": 1}
-    assert ex.readout("league_pass_upsell", 1, metric="pro_purchase_rate")["arms"][
+    assert ex.readout("fixture_upsell_arms", 1, metric="pro_purchase_rate")["arms"][
         [a["variant"] for a in ro["arms"]].index(variant)]["success"] == 0
     # The scope stamp reaches the paywall's events (targeting has no header attribute).
     assert ex.stamp_for_event(BUYER, "paywall_viewed", "Paywall") == {
-        "league_pass_upsell": variant}
+        "fixture_upsell_arms": variant}
 
 
 def test_an_unverified_session_records_exposure_under_the_device_so_it_never_counts(
@@ -643,17 +645,17 @@ def test_an_unverified_session_records_exposure_under_the_device_so_it_never_cou
         server._sessions[TOKEN]["verified"] = False
     variant = world.get("/api/feature-flags", headers={
         "X-Session-Token": TOKEN, "X-Device-Id": DEVICE, **IOS}).get_json()["experiments"][
-        "league_pass_upsell"]
+        "fixture_upsell_arms"]
     _expose_through_the_app(world, variant)
     with engine.connect() as c:
         who = c.execute(select(db.user_events_table.c.user_id).where(
             db.user_events_table.c.event_type == "experiment_exposed")).scalars().all()
     assert set(who) == {f"device:{DEVICE}"}
-    assert sum(a["n"] for a in ex.readout("league_pass_upsell", 1)["arms"]) == 0
+    assert sum(a["n"] for a in ex.readout("fixture_upsell_arms", 1)["arms"]) == 0
 
 
 def test_platform_targeting_would_silence_the_scope_stamp(engine):
-    """Why the draft has no `platform` (or app-version) predicate: the stamp
+    """Why the fixture has no `platform` (or app-version) predicate: the stamp
     resolves the unit without request headers (experiments.stamp_for_event)."""
     with engine.begin() as c:
         c.execute(insert(db.users_table).values(

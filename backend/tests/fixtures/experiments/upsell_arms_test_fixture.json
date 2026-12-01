@@ -1,5 +1,6 @@
 {
-  "key": "league_pass_upsell",
+  "_note": "Test fixture for backend/tests/test_league_upsell_experiment.py. Not a planned experiment: by the owner's ruling of 2026-12-01 the upsell pages are the default, so there is no upsell-free control to test against. Do not post it.",
+  "key": "fixture_upsell_arms",
   "layer": "monetization",
   "unit_type": "account",
   "bucket_start": 0,
@@ -30,5 +31,5 @@
     "paywall_purchase_failed", "paywall_restore",
     "league_upsell_viewed", "league_upsell_chosen"
   ]},
-  "hypothesis": "Showing the league pass on or after the paywall (pages A, B, C, D) raises the share of people who see the paywall and buy the league pass, against today's paywall."
+  "hypothesis": "Test fixture: an exposure-scored spec with one arm per upsell page and an arm with all four flags off."
 }
