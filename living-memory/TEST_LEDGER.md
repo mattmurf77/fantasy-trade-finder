@@ -1,10 +1,16 @@
+## 2026-12-02 — Operations: submitted to App Review, paid enforcement on (no code change)
+
+- **Docs only.** This change adds the record of the 2026-12-02 turn-on and submission. No code and no flag file changed, so the pull request's CI is the evidence for the tree.
+- **Production operations, each with a read-back:** the grant dry run before B6 (users rows 22, 12 people, 12 already hold perpetual Pro, would grant 0); `set_knob.py paywall_enforce_enabled 1` printed `0.0 -> 1.0`, and `GET /api/admin/config` read back enforce 1, preview pages 1, web enforce 0 (unchanged at 17:46 UTC). App Store Connect: "5 Items Submitted" at 03:51 UTC; all five "Waiting for Review" at 03:52 and at 21:00. All three plans read as United States only after the price change.
+- **Not verified:** anything on a device (D-056). Turn-on runbook C1 and C14 were not run before B6, and C2 to C15 not after it. Nobody has reported the review sign-in on the live server. B7 had one read. The 2027-01-02 price change is not scheduled in App Store Connect, so the runbook's §A item 1 no longer holds. Record: `docs/business/ops/2026-12-01-paid-launch-prep.md`.
+
 ## 2026-12-01 — Release: TestFlight 1.22.0 (204) from `main` `f1c4183f`
 
 - **What it carries:** the first build since 203 (`0bead384`): the Win Now reasons (D-288), the Home tiles tidy (D-289), the review account's app side (PR #749), the league pass upsell pages (PR #750) on by default (PR #753, D-292), and page A's Founder rows with the keep line (PR #754, D-293).
 - **App:** clean detached checkout of `08fb2485` (tree identical to the merge commit `f1c4183f`), `npm ci`, `npx tsc --noEmit` clean, `test:easignore` ok, all **214** `tests/check-*.js` exit 0, `scripts/testid-lint.sh` OK. EAS build `1c32d7fb-58a5-40d2-b17b-37be3ca3712d` finished, 1.22.0 (204); submission `e7268946-49da-41bc-93e8-3b48da086e9a` uploaded. App Store Connect showed build 204 "Ready to Submit" in TestFlight, and it is attached to version 1.22.0.
 - **Backend, the three server changes together (PRs #753, #751, #752), local, at `5053a180` (tree identical to main `5e7b092e`):** `pytest backend/tests` **16510 passed, 43 skipped, 0 failed**.
 - **Production operation the same day:** lifetime Pro for the 12 existing users (turn-on runbook B5a): dry run 12, applied 12, read-back 12, re-run 0. Record: `docs/business/ops/2026-12-01-paid-launch-prep.md`.
-- **Not verified:** anything on a device (D-056). No checklist has been run on 204: purchases, league pass, the upsell checklist (`docs/plans/monetization/league-pass-upsell/scope.md` §3) or the review account on the live server. Not submitted to App Review; paid enforcement (B6) still off.
+- **Not verified:** anything on a device (D-056). No checklist has been run on 204: purchases, league pass, the upsell checklist (`docs/plans/monetization/league-pass-upsell/scope.md` §3) or the review account on the live server. Not submitted to App Review at that point, and paid enforcement (B6) still off; both followed on 2026-12-02 (entry above).
 
 ## 2026-12-01 — Page A's Founder price rows (D-293), branch `feat/page-a-founder-pricing`
 

@@ -12,11 +12,18 @@
 ---
 
 
+## 2026-12-02 — Submitted to App Review; paid enforcement on; the 2027 price rise is owed
+
+- **What:** on the owner's word ("yes and yes"), version 1.22.0 (204), the Fleeced Pro group and the three subscriptions went to App Review at 03:51 UTC. Paid enforcement went on first (runbook B6: `paywall_enforce_enabled` 1 at 03:49:59; web enforcement still 0). The grant dry run just before found nobody new.
+- **Why the Pro plans were refused at first:** a plan sold in one country still needs a price on file for all 175. Recalculating the prices on Apple's page fixed it; US prices unchanged.
+- **Owed, deadline 2027-01-02:** that recalculation removed the scheduled US rise on both Pro plans ($34.99 a year, $6.99 a month, existing subscribers kept). Apple's page cannot schedule one on a never-approved plan. Put it back after approval: the app already tells people the price rises that day.
+- **Open:** review result unknown ("Waiting for Review" at 21:00 UTC); nothing run on a device; the review sign-in untested on the live server; B6a not run. Record: `docs/business/ops/2026-12-01-paid-launch-prep.md`.
+
 ## 2026-12-01 — Upsell pages are the default (D-292), page A Founder rows (D-293), experiment tool (D-291), TestFlight 1.22.0 (204)
 
 - **What:** the owner ruled the league pass upsell pages are the baseline, so the four `monetize.lp_upsell_*` flags are on by default and page A no longer shuts out B, C and D (PR #753). Page A shows the Founder price comparison as two rows plus the keep line (PR #754). `dev.review_account` is on (PR #751). The experiment tool gained a `monetization` layer and purchase metrics scored on exposed units (PR #752); the five-way test it was built for will not run.
 - **Operations:** lifetime Pro granted to the 12 existing users. Build 204 is attached to version 1.22.0 in App Store Connect with new review notes and a review screenshot on each subscription. Record: `docs/business/ops/2026-12-01-paid-launch-prep.md`.
-- **Open:** not submitted (content rights and the review sign-in are the owner's); `REVIEW_ACCOUNT_NAMES` unset; paid enforcement (runbook B6) off; nothing run on a device; D-292's wording items.
+- **Open at the time:** not submitted (content rights and the review sign-in were the owner's); `REVIEW_ACCOUNT_NAMES` unset; paid enforcement (runbook B6) off; nothing run on a device; D-292's wording items. The submission and B6 followed on 2026-12-02 (entry above).
 
 ## 2026-11-28 — Home tiles tidy (D-289), branch `fix/home-tiles-tidy`
 

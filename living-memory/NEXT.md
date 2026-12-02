@@ -10,6 +10,7 @@
 
 ## Table of Contents
 - [Priority Queue](#priority-queue)
+- [2026-12-02 — Submitted to App Review with paid enforcement on: the 2027 price rise is owed, then the phone checks](#2026-12-02--submitted-to-app-review-with-paid-enforcement-on-the-2027-price-rise-is-owed-then-the-phone-checks)
 - [2026-11-25 — Standings display rows (D-285): operator merge, TestFlight build, then the checklist](#2026-11-25--standings-display-rows-d-285-operator-merge-testflight-build-then-the-checklist)
 - [2026-11-24 — League pass: merge the server branch, comp-pass test, then store products, legal copy and the client](#2026-11-24--league-pass-merge-the-server-branch-comp-pass-test-then-store-products-legal-copy-and-the-client)
 - [2026-11-15 — Improve pages, Home playoff card, half sheet and Playoff targets ON (D-271): TestFlight 195, then the checklists](#2026-11-15--improve-pages-home-playoff-card-half-sheet-and-playoff-targets-on-d-271-testflight-195-then-the-checklists)
@@ -77,6 +78,17 @@ Launch handoff 2026-11-04; refreshed 2026-11-09 after the #629/#628 release (`b1
 6. Address the separate board-history deletion race and wider private deck export filtering; scrub/reader merges do not prove these complete.
 7. Review actual daily-tick deployment/health and remaining TestFlight checklists; historical outage reports below do not establish current production state.
 
+**2026-12-02:** item 5 is overtaken for subscriptions. Paid enforcement is on and the app is in App Review; what is owed is in the 2026-12-02 section below.
+
+
+## 2026-12-02 — Submitted to App Review with paid enforcement on: the 2027 price rise is owed, then the phone checks
+
+Record: [docs/business/ops/2026-12-01-paid-launch-prep.md](../docs/business/ops/2026-12-01-paid-launch-prep.md). In order:
+
+1. **Schedule the 2027-01-02 price rise again, once Apple approves the Pro plans.** *Why now:* it has a hard date. Fixing the Pro plans' prices for review removed the scheduled US rise on both ($34.99 a year, $6.99 a month, existing subscribers kept at $24.99 and $4.99), Apple's page cannot schedule one on a never-approved plan, and the app already tells people the price rises that day. Steps and figures: the record's "Owed" section. Confirm the figures with the owner.
+2. **Sign in once with the review name on the live server** ([review-account runbook](../docs/plans/review-account/runbook.md), step 4). *Why now:* it is the first thing Apple's reviewer does, and nobody has reported doing it.
+3. **Run the turn-on runbook's phone checks C1 to C15**, then B6a on the owner's word. *Why now:* paid enforcement is on and none has been run on a phone. Rollback is [the runbook's](../docs/plans/monetization-launch/paid-launch/turn-on-runbook.md) §R, step 1.
+4. **Read Apple's review result** on the App Review page before saying anything about it. Release is manual, so approval does not release the app.
 
 ## 2026-11-25 — Standings display rows (D-285): operator merge, TestFlight build, then the checklist
 

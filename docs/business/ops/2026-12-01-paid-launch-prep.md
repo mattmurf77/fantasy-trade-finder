@@ -1,14 +1,23 @@
 # Paid launch preparation and the App Store submission — 2026-12-01
 
-**Status: not submitted.** Build 1.22.0 (204) is attached to version 1.22.0 in App Store
-Connect. Apple's "Add for Review" check lists two missing items, both the owner's to
-supply. Paid enforcement is still off in production.
+**Status: submitted to App Review** on 2026-12-02 at 03:51: version 1.22.0 (build 204),
+the Fleeced Pro subscription group and the three subscriptions. All five items read
+"Waiting for Review" when last read (2026-12-02 21:00). Paid enforcement has been on in
+production since 2026-12-02 03:49:59. **One thing is owed, with a deadline:** the
+2027-01-02 price rise is no longer scheduled in App Store Connect on either Pro plan
+(see "Owed").
+
+The sections from "What merged" to "App Store Connect, version 1.22.0" are the record
+as it stood on 2026-12-01 at about 22:45, before the submission. What followed starts
+at "The owner's answers and the review sign-in".
 
 The owner's instructions (2026-12-01): "merge them when ready" (pull requests 751, 752,
 753); "Add founder pricing content for page A"; "I want you to get the app submitted";
 "assign lifetime pro to all current app users"; and, for lifetime Pro per league,
-"All leagues attached to any of these 12 users (exclude the test users ...)". Code was
-written by subagents and reviewed in the main session.
+"All leagues attached to any of these 12 users (exclude the test users ...)". On
+2026-12-02: "yes and yes", to adding the other countries' prices to the two Pro plans
+and to turning paid enforcement on and then submitting. Code was written by subagents
+and reviewed in the main session.
 
 All times UTC.
 
@@ -53,9 +62,10 @@ the read-only database connection and the bulk-grant admin route.
 No excludes were passed: the two-account review plan is gone, and the script skips
 review ids by itself. The list of granted ids is kept outside the repository.
 
-**B6 has not followed.** The runbook runs this grant immediately before enforcement
-goes on. Accounts created between this run and B6 are not granted, so run the script
-once more just before B6; it skips everyone already granted.
+**B6 did not follow that day.** The runbook runs this grant immediately before
+enforcement goes on, and accounts created between this run and B6 are not granted. So
+the dry run was repeated just before B6 on 2026-12-02 (see "Turn-on and submission"):
+nobody new.
 
 ## Free league passes for the existing users' leagues
 
@@ -121,16 +131,148 @@ contact fields filled; "Sign-in required" ticked.
 Also open on the same pages: two new age-rating questions (Shared Location; Dating
 and Relationships) are unanswered. Apple's banner says a new app needs them.
 
+Open at that point: those two items and the age-rating answers were the owner's, as
+was the word to run B6. The owner had chosen to submit as soon as 204 was ready and to
+test on a phone while Apple reviews.
+
+## The owner's answers and the review sign-in
+
+- **2026-12-01, about 22:55.** The owner's answers were entered and saved. Content
+  rights: yes, the app shows third-party content and has the rights to it. Shared
+  Location: no. Dating and Relationships: no. The rating stays 16+ and Apple's
+  age-rating banner is gone. The review notes gained a THIRD-PARTY CONTENT section in
+  the owner's words: Sleeper, ESPN and MFL team rosters and Dynasty Process player
+  values, all pulled from public APIs (3,995 of 4,000 characters).
+- **2026-12-02, 02:16.** The owner saved the review sign-in name on Render and in App
+  Store Connect. Render lists `REVIEW_ACCOUNT_NAMES` among the setting names (the
+  value was not read); "Environment updated" 02:16, deploy live 02:17 on `f1c4183`.
+  In App Store Connect the sign-in fields are filled as the review-account runbook
+  says. The session did not type the name, and it is not written in any file.
+
+## The submission draft and the Pro plans' prices (2026-12-02)
+
+"Add for Review" on version 1.22.0 at 02:17 made a draft submission holding the app
+1.22.0 (204), the Fleeced Pro subscription group and League Pass Annual. The same
+button on Fleeced Pro Annual and on Fleeced Pro Monthly was refused: "Unable to Add
+for Review. You must add a subscription price."
+
+The page shows only that sentence. The answer the page received from Apple names the
+cause: `STATE_ERROR.IAP_SUBMISSION_NOT_ALLOWED_MISSING_PRICING_DATA`, the plan "is
+missing UPFRONT pricing" for 174 territories, every country except the United States.
+
+| | League Pass Annual | Fleeced Pro Annual | Fleeced Pro Monthly |
+|---|---|---|---|
+| Sold in | United States only | United States only | United States only |
+| Starting price on file for | 175 countries | 1 country | 1 country |
+| US price | $99.99 | $24.99 | $4.99 |
+| Scheduled change | none | 2027-01-02: $34.99, existing subscribers kept at $24.99 | 2027-01-02: $6.99, existing subscribers kept at $4.99 |
+
+So a plan sold in one country still needs a price on file for every country. The app
+itself is stored the same way (a price for 175 countries, available in 1).
+
+Asked for the go-ahead, the owner first wrote "The app is US only". That is true and
+stays true, but it is not a yes to adding prices, so nothing was changed. Asked again
+with Apple's error in hand, for the prices and for paid enforcement followed by the
+submission, the owner wrote "yes and yes".
+
+The fix is on Apple's page: the subscription, View all Subscription Pricing, Starting
+Price, Edit Price, "Recalculate prices for all countries or regions", United States
+at the same price, Confirm. Apple fills in the other 174 countries from the US price.
+Nobody is charged those prices while the plans are sold in the United States only.
+
+**What it cost: Apple removed the scheduled 2027-01-02 change on both plans.** See
+"Owed".
+
+## Turn-on and submission (2026-12-02)
+
+| Time | What | Result |
+|---|---|---|
+| about 03:44 | Fleeced Pro Annual: prices recalculated from United States $24.99 | 175 countries priced, US $24.99. The 2027-01-02 change is gone |
+| 03:46 | Pro Annual added to the draft | accepted |
+| 03:47 | Fleeced Pro Monthly: the same from United States $4.99 | 175 countries priced, US $4.99. The 2027-01-02 change is gone |
+| 03:48 | Pro Monthly added to the draft | accepted. The draft holds the app, the group and the three subscriptions |
+| 03:49:34 | Lifetime Pro grant, dry run (B5a) | users rows 22, 12 people, all 12 already hold perpetual Pro, would grant 0. No apply needed |
+| 03:49:59 | `python3 scripts/set_knob.py paywall_enforce_enabled 1` (B6) | `0.0 -> 1.0`, source operator. Read back: `paywall_enforce_enabled` 1, `paywall_preview_pages` 1, `paywall_web_enforce_enabled` 0 |
+| 03:51 | "Submit for Review" on the draft | "5 Items Submitted" |
+| 03:52 | App Review page read | the iOS submission and all five items "Waiting for Review" |
+
+The first four times are to the minute at best; the rest are from command output.
+After the price change all three plans were read again: still available in the United
+States only, and not set to become available in new countries.
+
+Where this left the turn-on runbook
+(`docs/plans/monetization-launch/paid-launch/turn-on-runbook.md`):
+
+- **Its price prerequisite no longer holds.** §A, item 1 lists as a hard
+  prerequisite: "The scheduled price change starts 2027-01-02 with 'keep current
+  price for existing subscribers'". The recalculation removed that change a few
+  minutes before B6.
+- **C1 and C14**, which the runbook runs on a phone before B6, were not run. Neither
+  were C2 to C15, which follow B6. The owner chose to submit first and test on a
+  phone while Apple reviews.
+- **B6a** (`paywall_web_enforce_enabled 1`) waits for those checks. `app_store_live`
+  is unset.
+- **B7**, the 24-hour watch, had one read right after B6 (the analytics health
+  counters were all 0) and none since.
+- Rollback if a gate misfires (§R, step 1):
+  `python3 scripts/set_knob.py paywall_enforce_enabled 0`.
+
+## After the submission (2026-12-02)
+
+| Time | Read | Result |
+|---|---|---|
+| 17:46 | `GET /api/admin/config` | unchanged: `paywall_enforce_enabled` 1, `paywall_preview_pages` 1, `paywall_web_enforce_enabled` 0, `app_store_live` -1, `app_min_version` 0 |
+| 21:00 | App Review page | "Waiting for Review", all five items. No message from Apple |
+| 21:01 | Lifetime Pro grant, dry run | users rows 23 (22 the night before), 12 people, all 12 hold perpetual Pro, would grant 0. Skipped counts unchanged (8 synthetic ids, 1 unverified entry user) |
+
+The 23rd row is not a new real person. It would fit one sign-in with the review name
+(the script counts review-account rows but does not print the count), but what the row
+is was not established. The review-account runbook's check is with the app, and nobody
+has reported running it.
+
+## Owed: the 2027-01-02 price rise
+
+Before 2026-12-02 each Pro plan had a US price change scheduled for 2027-01-02
+($34.99 a year, $6.99 a month) that kept existing subscribers at $24.99 and $4.99.
+Neither plan has it now.
+
+Apple's page gives no way to put it back on a plan that has never been approved. The
+"+" next to Subscription Prices lists only the four offer types, and "Edit Price" can
+only replace the starting price (both checked on both plans, then cancelled). Apple's
+help puts "Plan Subscription Price Change" behind that "+", so it should appear once
+the plans are approved. That is an expectation; it has not been seen. How the
+original schedule was put on unapproved plans is not known.
+
+Until it is scheduled again, the app's Founder rows state a rise that App Store
+Connect does not hold: the rows come from the server's price window, not from Apple.
+
+**To do, once Apple approves the plans and before 2027-01-02:** on each Pro plan,
+Subscription Prices, "+", Plan Subscription Price Change, United States, start
+2027-01-02, $34.99 (annual) and $6.99 (monthly), "Keep the current price for existing
+subscribers". The owner agreed beforehand that it be put back as it was; confirm the
+figures with the owner when doing it.
+
+## What App Store Connect does (for the next operator)
+
+- A subscription sold in one country still needs a price on file for all 175 before
+  "Add for Review" accepts it. The page says only "You must add a subscription price".
+- "Recalculate prices for all countries or regions" deletes any scheduled price
+  change on that plan.
+- A plan that has never been approved cannot be given a scheduled price change from
+  the page.
+- "Add for Review" with something missing only lists what is missing. It submits
+  nothing.
+- A subscription's review picture must be a standard iPhone screenshot size.
+
 ## Open
 
-- **The owner:** the content rights answer and the two age-rating answers; the review
-  sign-in name on Render (`REVIEW_ACCOUNT_NAMES`) and in App Store Connect; the word
-  to run B6. The reviewing session does not type the sign-in name: it works as that
-  account's password.
-- **Then:** enter the answers, add the version and the subscription group for review,
-  submit. The owner chose to submit as soon as 204 was ready and to test on a phone
-  while Apple reviews.
-- **Not run on any device:** the purchase checklist, the league pass checklist, the
-  upsell checklist (`docs/plans/monetization/league-pass-upsell/scope.md` §3) and the
-  review account's sign-in on the live server.
-- **Not done:** B6 and B6a; `app_store_live` is unset.
+- **The 2027-01-02 price rise** (see "Owed"). Deadline 2027-01-02.
+- **Apple's review result:** not known. Release is set to manual, so approval does
+  not release the app.
+- **The review sign-in on the live server:** nobody has reported signing in with the
+  review name (`docs/plans/review-account/runbook.md`, step 4). It is the first
+  thing the reviewer does.
+- **Not run on any device:** the turn-on runbook's checks C1 to C15, the league pass
+  checklist and the upsell checklist
+  (`docs/plans/monetization/league-pass-upsell/scope.md` §3).
+- **Not done:** B6a; `app_store_live` is unset.
